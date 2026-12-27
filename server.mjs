@@ -486,7 +486,7 @@ const server = http.createServer(async (req, res) => {
 const cfg = loadConfig();
 server.listen(cfg.port, '127.0.0.1', () => {
   console.log(`\n=============================================================`);
-  console.log(`  Vide3D on Hy WebUI running at http://127.0.0.1:${cfg.port}`);
+  console.log(`  Vibe3D on Hy WebUI running at http://127.0.0.1:${cfg.port}`);
   console.log(`  API Target: ${cfg.baseUrl} (${cfg.model})`);
   console.log(`=============================================================\n`);
 });

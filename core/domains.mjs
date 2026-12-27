@@ -1,5 +1,5 @@
 /**
- * Professional 6-Class 3D Asset Domain Taxonomy for Vide3D on Hy.
+ * Professional 6-Class 3D Asset Domain Taxonomy for Vibe3D on Hy.
  * Categorized by distinct 3D geometry techniques, physical/structural logic, and visual acceptance criteria.
  */
 export const DOMAIN_TAXONOMY = {

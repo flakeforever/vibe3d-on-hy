@@ -1,7 +1,7 @@
 {
-  "name": "vide3d-on-hy",
+  "name": "vibe3d-on-hy",
   "version": "1.0.0",
-  "description": "Vide3D on Hy — Wish-Style Single-Asset 3D-as-Code Modeling Studio tailored for Hy4.1 Flash",
+  "description": "Vibe3D on Hy — Wish-Style Single-Asset 3D-as-Code Modeling Studio tailored for Hy4.1 Flash",
   "type": "module",
   "private": true,
   "engines": {

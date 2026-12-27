@@ -27,12 +27,12 @@ export function loadConfig() {
       cfg = { ...cfg, ...JSON.parse(fs.readFileSync(USER_PATH, 'utf8')) };
     } catch {}
   }
-  if (process.env.VIDE3D_BASE_URL) cfg.baseUrl = process.env.VIDE3D_BASE_URL;
-  if (process.env.VIDE3D_API_KEY) cfg.apiKey = process.env.VIDE3D_API_KEY;
-  if (process.env.VIDE3D_MODEL) cfg.model = process.env.VIDE3D_MODEL;
-  if (process.env.VIDE3D_REASONING_EFFORT !== undefined) cfg.reasoningEffort = process.env.VIDE3D_REASONING_EFFORT;
+  if (process.env.VIBE3D_BASE_URL) cfg.baseUrl = process.env.VIBE3D_BASE_URL;
+  if (process.env.VIBE3D_API_KEY) cfg.apiKey = process.env.VIBE3D_API_KEY;
+  if (process.env.VIBE3D_MODEL) cfg.model = process.env.VIBE3D_MODEL;
+  if (process.env.VIBE3D_REASONING_EFFORT !== undefined) cfg.reasoningEffort = process.env.VIBE3D_REASONING_EFFORT;
   if (process.env.PORT) cfg.port = Number(process.env.PORT) || cfg.port;
-  if (process.env.VIDE3D_BROWSER_PATH) cfg.browserPath = process.env.VIDE3D_BROWSER_PATH;
+  if (process.env.VIBE3D_BROWSER_PATH) cfg.browserPath = process.env.VIBE3D_BROWSER_PATH;
 
   cfg.baseUrl = String(cfg.baseUrl || '').replace(/\/+$/, '');
   cfg.port = Number(cfg.port) || 3460;

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vide3D on Hy — Wish-Style 3D-as-Code Studio</title>
+  <title>Vibe3D on Hy — Wish-Style 3D-as-Code Studio</title>
   <style>
     :root {
       --bg: #0f131a;
@@ -250,7 +250,7 @@
   <div id="topbar">
     <div class="brand">
       <span class="brand-dot"></span>
-      <span>Vide3D on Hy</span>
+      <span>Vibe3D on Hy</span>
       <span style="font-size:11px;color:var(--muted);font-weight:400;">Wish-Style Single-Asset 3D Studio</span>
     </div>
     <div class="nav-tabs">
@@ -969,10 +969,10 @@
     document.getElementById('btnSnapAnnotate').onclick = () => {
       const frame = document.getElementById('viewerFrame');
       if (frame.style.display === 'none' || !frame.contentWindow) return toast('Load a 3D model first');
-      frame.contentWindow.postMessage({ type: 'VIDE3D_GRAB_SNAPSHOT' }, '*');
+      frame.contentWindow.postMessage({ type: 'VIBE3D_GRAB_SNAPSHOT' }, '*');
     };
     window.addEventListener('message', (ev) => {
-      if (ev.data && ev.data.type === 'VIDE3D_SNAPSHOT_RESULT' && ev.data.dataUrl) {
+      if (ev.data && ev.data.type === 'VIBE3D_SNAPSHOT_RESULT' && ev.data.dataUrl) {
         openAnnotator(ev.data.dataUrl);
       }
     });

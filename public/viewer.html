@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Vide3D on Hy — 3D Viewport</title>
+  <title>Vibe3D on Hy — 3D Viewport</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -81,7 +81,7 @@
 </head>
 <body>
   <div id="topbar">
-    <strong>Vide3D Viewer</strong>
+    <strong>Vibe3D Viewer</strong>
     <label>Version:
       <select id="versionSelect"></select>
     </label>
@@ -720,10 +720,10 @@
     });
 
     window.addEventListener('message', (ev) => {
-      if (ev.data && ev.data.type === 'VIDE3D_GRAB_SNAPSHOT') {
+      if (ev.data && ev.data.type === 'VIBE3D_GRAB_SNAPSHOT') {
         renderer.render(scene, camera);
         const dataUrl = renderer.domElement.toDataURL('image/png');
-        window.parent.postMessage({ type: 'VIDE3D_SNAPSHOT_RESULT', dataUrl }, '*');
+        window.parent.postMessage({ type: 'VIBE3D_SNAPSHOT_RESULT', dataUrl }, '*');
       }
     });
 

@@ -1,4 +1,4 @@
-# Vide3D on Hy
+# Vibe3D on Hy
 
 **Wish-style, training-free single-asset 3D-as-Code modeling studio tailored for Hy4.1 Flash — turn a single casual sentence into collector-grade Three.js models via domain-classified skills, a parametric CAD kit, and closed-loop visual self-audit.**
 
@@ -39,13 +39,13 @@
 
 ---
 
-## Why Vide3D on Hy?
+## Why Vibe3D on Hy?
 
 Modern multimodal reasoning LLMs already possess strong spatial reasoning and code-generation abilities, yet **one-shot prompt-to-3D code generation** hits two stubborn walls:
 - If you give a short, casual prompt, the model tends to take geometric shortcuts (primitive boxes/spheres, blank faces, missing back sides).
 - Trying to compensate by hand-writing massive, ultra-detailed technical prompts still suffers from blind coordinate drift because the model never *sees* its own render.
 
-**Vide3D on Hy makes "wish-style" 3D modeling actually work — with zero fine-tuning.** Just state what you want in a single casual sentence (no CAD specs, dimensions, or material lists required). Built and calibrated specifically for **Hy4.1 Flash**, the agent autonomously expands your wish into a complete structural blueprint and iterates until it looks right through four lightweight layers:
+**Vibe3D on Hy makes "wish-style" 3D modeling actually work — with zero fine-tuning.** Just state what you want in a single casual sentence (no CAD specs, dimensions, or material lists required). Built and calibrated specifically for **Hy4.1 Flash**, the agent autonomously expands your wish into a complete structural blueprint and iterates until it looks right through four lightweight layers:
 
 1. **Staged Engineering Pipeline** — Separates *domain triage*, *macro blockout*, *modular detail planning*, and *high-craft detailing* so global proportions are locked before fine details are added.
 2. **Domain-Classified Skills** — Modular Markdown playbooks that encode domain-specific structural logic, craftsmanship conventions, and quantitative acceptance rubrics.
@@ -56,7 +56,7 @@ Modern multimodal reasoning LLMs already possess strong spatial reasoning and co
 
 ## Why Model-Specific Calibration?
 
-Rather than relying on generic, one-size-fits-all prompting, **Vide3D on Hy is intentionally engineered and calibrated for Hy4.1 Flash**. Designing the agent harness around one target model's exact behavior delivers clear practical advantages:
+Rather than relying on generic, one-size-fits-all prompting, **Vibe3D on Hy is intentionally engineered and calibrated for Hy4.1 Flash**. Designing the agent harness around one target model's exact behavior delivers clear practical advantages:
 
 - **Matched Reasoning / Coding Split** — Visual inspection, spatial planning, and tool decisions run with `reasoning_effort: "high"`, while full-file Three.js generation runs on a dedicated streaming channel with `reasoning_effort: "none"`. This maximizes KV-cache reuse, avoids reasoning-token cutoffs on large modules, and keeps turn latency predictable.
 - **Empirical Skill & CAD Kit Co-Design** — Instead of bloated generic instructions, every rule in `skills/` and every helper in `lib/generic_cad_kit.mjs` directly addresses real geometric and visual edge cases observed during iterative testing on Hy4.1 Flash.
@@ -128,8 +128,8 @@ One-Click Standalone HTML Export ──► Portable, self-contained .html 3D sho
 
 ### Launch the WebUI
 ```bash
-git clone https://github.com/flakeforever/vide3d-on-hy.git
-cd vide3d-on-hy
+git clone https://github.com/flakeforever/vibe3d-on-hy.git
+cd vibe3d-on-hy
 npm start
 # or: node server.mjs
 ```
@@ -165,14 +165,14 @@ node core/run_subagent.mjs \
 ```
 
 ### Environment Variable Overrides
-`VIDE3D_BASE_URL` · `VIDE3D_API_KEY` · `VIDE3D_MODEL` · `VIDE3D_REASONING_EFFORT` · `VIDE3D_BROWSER_PATH` · `PORT`
+`VIBE3D_BASE_URL` · `VIBE3D_API_KEY` · `VIBE3D_MODEL` · `VIBE3D_REASONING_EFFORT` · `VIBE3D_BROWSER_PATH` · `PORT`
 
 ---
 
 ## Project Structure
 
 ```text
-vide3d-on-hy/
+vibe3d-on-hy/
 ├── package.json                # Zero external dependencies (npm start)
 ├── config.default.json         # Safe default config template (local edits saved to gitignored config.json)
 ├── server.mjs                  # WebUI host, REST API, SSE job stream & headless capture endpoint
