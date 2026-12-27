@@ -2,11 +2,11 @@
 
 **Wish-style, training-free single-asset 3D-as-Code modeling studio tailored for Hy4.1 Flash — turn a single casual sentence into collector-grade Three.js models via domain-classified skills, a parametric CAD kit, and closed-loop visual self-audit.**
 
-![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18-339933?logo=node.js&logoColor=white)
-![Zero Dependencies](https://img.shields.io/badge/npm%20dependencies-0-blue)
-![Target Model](https://img.shields.io/badge/Tailored%20for-Hy4.1%20Flash-ff6b35)
-![Three.js](https://img.shields.io/badge/Renderer-Three.js%20WebGL-black?logo=threedotjs)
-![API](https://img.shields.io/badge/API-OpenAI%20Compatible-412991)
+![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18-339933?logo=nodedotjs&logoColor=white)
+![Zero Dependencies](https://img.shields.io/badge/Dependencies-0_npm_packages-2563eb)
+![Target Model](https://img.shields.io/badge/Tailored_for-Hy4.1_Flash-ea580c)
+![Three.js](https://img.shields.io/badge/Renderer-Three.js_WebGL-111827?logo=threedotjs&logoColor=white)
+![API](https://img.shields.io/badge/API-OpenAI_Compatible-4f46e5)
 
 ---
 
