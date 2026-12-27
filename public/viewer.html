@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Vide3D on Hy — 3D Viewport</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #14161a;
+      color: #e6e8ec;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    #topbar {
+      height: 46px;
+      background: #1c1f26;
+      border-bottom: 1px solid #2b303b;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 14px;
+      font-size: 13px;
+      z-index: 10;
+    }
+    #topbar select, #topbar button {
+      background: #262b36;
+      color: #e6e8ec;
+      border: 1px solid #3a4150;
+      border-radius: 6px;
+      padding: 5px 10px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    #topbar button.active {
+      background: #3b82f6;
+      border-color: #60a5fa;
+      color: #fff;
+    }
+    #status {
+      margin-left: auto;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 12px;
+      color: #93c5fd;
+    }
+    #stage {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+    #canvas-container {
+      width: 100%;
+      height: 100%;
+    }
+    #hud {
+      position: absolute;
+      left: 12px;
+      bottom: 12px;
+      background: rgba(20, 22, 26, 0.86);
+      border: 1px solid #2b303b;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      max-width: 420px;
+      pointer-events: none;
+      white-space: pre-wrap;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="topbar">
+    <strong>Vide3D Viewer</strong>
+    <label>Version:
+      <select id="versionSelect"></select>
+    </label>
+    <button id="btnShaded" class="active">Shaded</button>
+    <button id="btnClay">Clay + Edges</button>
+    <button id="btnWire">Wireframe</button>
+    <button id="btnCapture">Re-Capture Renders</button>
+    <span id="status">Initializing...</span>
+  </div>
+  <div id="stage">
+    <div id="canvas-container"></div>
+    <div id="hud">Loading...</div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+    import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
+
+    const params = new URLSearchParams(location.search);
+    const requestedBaseDir = params.get('baseDir') || '';
+    const requestedVersion = params.get('version') || '';
+    const autoCapture = params.get('autocapture') === '1';
+    const isEmbed = params.get('embed') === '1';
+    const customCamParam = params.get('custom') || ''; // format: "azim,elev,dist,mode,outName"
+    if (isEmbed) {
+      const topbar = document.getElementById('topbar');
+      if (topbar) {
+        const verLabel = topbar.querySelector('label');
+        const titleEl = topbar.querySelector('strong');
+        if (verLabel) verLabel.style.display = 'none';
+        if (titleEl) titleEl.style.display = 'none';
+      }
+    }
+
+    const statusEl = document.getElementById('status');
+    const hudEl = document.getElementById('hud');
+    const versionSelect = document.getElementById('versionSelect');
+    const container = document.getElementById('canvas-container');
+
+    // Main Interactive Renderer
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xdce1e8);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+
+    const camera = new THREE.PerspectiveCamera(35, container.clientWidth / container.clientHeight, 0.01, 200);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    // Studio 3-point lighting
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x7a8594, 0.55);
+    scene.add(hemi);
+
+    const keyLight = new THREE.DirectionalLight(0xfffaf0, 2.2);
+    keyLight.position.set(4, 6, 5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 0.5;
+    keyLight.shadow.camera.far = 25;
+    const d = 3.5;
+    keyLight.shadow.camera.left = -d;
+    keyLight.shadow.camera.right = d;
+    keyLight.shadow.camera.top = d;
+    keyLight.shadow.camera.bottom = -d;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0xcfe0ff, 0.9);
+    fillLight.position.set(-5, 3, 2);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xffffff, 1.1);
+    rimLight.position.set(-2, 4, -5);
+    scene.add(rimLight);
+
+    // Studio Floor & Reference Grid
+    const floorMat = new THREE.ShadowMaterial({ opacity: 0.22 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const grid = new THREE.GridHelper(6, 24, 0x9aa4b2, 0xc3cbd6);
+    grid.position.y = -0.001;
+    scene.add(grid);
+
+    let currentRoot = null;
+    let currentVersion = '';
+    let currentMode = 'shaded';
+    let originalMaterials = new Map();
+    let clayEdgesGroup = null;
+    let modelCenter = new THREE.Vector3(0, 0.5, 0);
+    let modelRadius = 1.2;
+
+    const clayMaterial = new THREE.MeshStandardMaterial({
+      color: 0xc8ccd2,
+      roughness: 0.78,
+      metalness: 0.05,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    });
+
+    function clearModel() {
+      if (currentRoot) {
+        scene.remove(currentRoot);
+        currentRoot = null;
+      }
+      if (clayEdgesGroup) {
+        scene.remove(clayEdgesGroup);
+        clayEdgesGroup = null;
+      }
+      originalMaterials.clear();
+      // Reset studio environment defaults
+      scene.background = new THREE.Color(0xdce1e8);
+      scene.fog = null;
+      grid.visible = true;
+      floor.visible = true;
+      hemi.intensity = 0.55;
+      keyLight.intensity = 2.2;
+      renderer.toneMappingExposure = 1.05;
+    }
+
+    function applyViewMode(mode) {
+      currentMode = mode;
+      document.getElementById('btnShaded').classList.toggle('active', mode === 'shaded');
+      document.getElementById('btnClay').classList.toggle('active', mode === 'clay');
+      document.getElementById('btnWire').classList.toggle('active', mode === 'wire');
+
+      if (!currentRoot) return;
+      if (clayEdgesGroup) {
+        scene.remove(clayEdgesGroup);
+        clayEdgesGroup = null;
+      }
+
+      if (mode === 'shaded') {
+        currentRoot.traverse((obj) => {
+          if (obj.isMesh && originalMaterials.has(obj)) {
+            obj.material = originalMaterials.get(obj);
+            if (Array.isArray(obj.material)) {
+              obj.material.forEach((m) => (m.wireframe = false));
+            } else if (obj.material) {
+              obj.material.wireframe = false;
+            }
+          }
+        });
+      } else if (mode === 'clay') {
+        clayEdgesGroup = new THREE.Group();
+        const edgeMat = new THREE.LineBasicMaterial({ color: 0x2b303a, transparent: true, opacity: 0.45 });
+        currentRoot.traverse((obj) => {
+          if (obj.isMesh) {
+            obj.material = clayMaterial;
+            if (obj.geometry) {
+              try {
+                const edgesGeo = new THREE.EdgesGeometry(obj.geometry, 24);
+                const line = new THREE.LineSegments(edgesGeo, edgeMat);
+                obj.updateWorldMatrix(true, false);
+                line.matrixAutoUpdate = false;
+                line.matrix.copy(obj.matrixWorld);
+                clayEdgesGroup.add(line);
+              } catch {}
+            }
+          }
+        });
+        scene.add(clayEdgesGroup);
+      } else if (mode === 'wire') {
+        const wireMat = new THREE.MeshBasicMaterial({ color: 0x1d4ed8, wireframe: true });
+        currentRoot.traverse((obj) => {
+          if (obj.isMesh) obj.material = wireMat;
+        });
+      }
+    }
+
+    function analyzeModel(root, runtimeErrors) {
+      root.updateMatrixWorld(true);
+      const meshes = [];
+      const geoTypeCounts = {};
+      let totalTriangles = 0;
+      let totalVertices = 0;
+      let texturedMaterials = 0;
+      const seenMats = new Set();
+
+      root.traverse((obj) => {
+        if (!obj.isMesh || !obj.geometry) return;
+        const geo = obj.geometry;
+        const gType = geo.type || 'Unknown';
+        geoTypeCounts[gType] = (geoTypeCounts[gType] || 0) + 1;
+
+        const pos = geo.attributes.position;
+        const instCount = obj.isInstancedMesh ? Math.max(1, obj.count || 1) : 1;
+        if (pos) totalVertices += pos.count * instCount;
+        if (geo.index) {
+          totalTriangles += (geo.index.count / 3) * instCount;
+        } else if (pos) {
+          totalTriangles += (pos.count / 3) * instCount;
+        }
+
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (!m || seenMats.has(m)) continue;
+          seenMats.add(m);
+          if (m.map || m.bumpMap || m.normalMap || m.roughnessMap || m.metalnessMap) {
+            texturedMaterials++;
+          }
+        }
+
+        const box = new THREE.Box3().setFromObject(obj);
+        let moduleId = null;
+        let allowFloating = false;
+        let cur = obj;
+        while (cur) {
+          if (cur.userData) {
+            if (!moduleId && cur.userData.moduleId) moduleId = cur.userData.moduleId;
+            if (cur.userData.allowFloating === true) allowFloating = true;
+          }
+          cur = cur.parent;
+        }
+        meshes.push({
+          name: obj.name || '(unnamed)',
+          moduleId: moduleId || '(root)',
+          geoType: gType,
+          allowFloating,
+          box,
+        });
+      });
+
+      const overallBox = new THREE.Box3();
+      const nanMeshes = [];
+      for (const m of meshes) {
+        const mn = m.box.min, mx = m.box.max;
+        if (!Number.isFinite(mn.x) || !Number.isFinite(mn.y) || !Number.isFinite(mn.z) ||
+            !Number.isFinite(mx.x) || !Number.isFinite(mx.y) || !Number.isFinite(mx.z)) {
+          nanMeshes.push({ name: m.name, moduleId: m.moduleId, geoType: m.geoType });
+          m.isNaN = true;
+        } else {
+          overallBox.union(m.box);
+        }
+      }
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      overallBox.getSize(size);
+      overallBox.getCenter(center);
+
+      // Simple floating detection: expand each valid mesh box slightly (2% of max dim) and check intersection with any other valid mesh
+      const validMeshes = meshes.filter((m) => !m.isNaN);
+      const eps = Math.max(size.x, size.y, size.z, 0.1) * 0.02;
+      const floatingMeshes = [];
+      for (let i = 0; i < validMeshes.length; i++) {
+        if (validMeshes[i].allowFloating) continue;
+        const expanded = validMeshes[i].box.clone().expandByScalar(eps);
+        let touchesAny = false;
+        for (let j = 0; j < validMeshes.length; j++) {
+          if (i === j) continue;
+          if (expanded.intersectsBox(validMeshes[j].box)) {
+            touchesAny = true;
+            break;
+          }
+        }
+        if (!touchesAny && validMeshes.length > 1) {
+          floatingMeshes.push({
+            name: validMeshes[i].name,
+            moduleId: validMeshes[i].moduleId,
+            geoType: validMeshes[i].geoType,
+            min: validMeshes[i].box.min.toArray().map((n) => +n.toFixed(3)),
+            max: validMeshes[i].box.max.toArray().map((n) => +n.toFixed(3)),
+          });
+        }
+      }
+
+      const primitiveTypes = ['BoxGeometry', 'CylinderGeometry', 'SphereGeometry', 'ConeGeometry', 'PlaneGeometry'];
+      let primitiveCount = 0;
+      let advancedGeoCount = 0;
+      for (const [k, v] of Object.entries(geoTypeCounts)) {
+        if (primitiveTypes.includes(k)) primitiveCount += v;
+        else advancedGeoCount += v;
+      }
+
+      // Summarize exported anchors cleanly for automated gates
+      let anchorsSummary = null;
+      if (root.userData && root.userData.anchors && typeof root.userData.anchors === 'object') {
+        anchorsSummary = {};
+        for (const [k, v] of Object.entries(root.userData.anchors)) {
+          if (Array.isArray(v)) {
+            anchorsSummary[k] = v.length <= 6 ? v : { type: 'Array', length: v.length, sample: v.slice(0, 2) };
+          } else if (v && typeof v === 'object') {
+            anchorsSummary[k] = Object.keys(v).length <= 8 ? v : { type: 'Object', keys: Object.keys(v) };
+          } else {
+            anchorsSummary[k] = v;
+          }
+        }
+      }
+
+      return {
+        version: currentVersion,
+        meshCount: meshes.length,
+        totalTriangles: Math.round(totalTriangles),
+        totalVertices,
+        uniqueMaterials: seenMats.size,
+        texturedMaterials,
+        geometryTypes: geoTypeCounts,
+        primitiveRatio: meshes.length ? +(primitiveCount / meshes.length).toFixed(3) : 0,
+        advancedGeoCount,
+        boundingBox: {
+          min: overallBox.min.toArray().map((n) => +n.toFixed(3)),
+          max: overallBox.max.toArray().map((n) => +n.toFixed(3)),
+          size: size.toArray().map((n) => +n.toFixed(3)),
+          center: center.toArray().map((n) => +n.toFixed(3)),
+        },
+        groundOffsetY: +overallBox.min.y.toFixed(4),
+        nanMeshes,
+        floatingCount: floatingMeshes.length,
+        floatingMeshes: floatingMeshes.slice(0, 15),
+        anchorsSummary,
+        runtimeErrors,
+      };
+    }
+
+    function setCameraAngle(azimDeg, elevDeg, distScale = 2.65) {
+      const az = THREE.MathUtils.degToRad(azimDeg);
+      const el = THREE.MathUtils.degToRad(elevDeg);
+      const dist = modelRadius * distScale;
+      camera.position.set(
+        modelCenter.x + dist * Math.cos(el) * Math.sin(az),
+        modelCenter.y + dist * Math.sin(el),
+        modelCenter.z + dist * Math.cos(el) * Math.cos(az)
+      );
+      camera.lookAt(modelCenter);
+      controls.target.copy(modelCenter);
+      controls.update();
+    }
+
+    function renderSnapshotCanvas(width, height, azimDeg, elevDeg, distScale) {
+      const prevW = renderer.domElement.width;
+      const prevH = renderer.domElement.height;
+      const prevPR = renderer.getPixelRatio();
+
+      renderer.setPixelRatio(1);
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      setCameraAngle(azimDeg, elevDeg, distScale);
+      renderer.render(scene, camera);
+
+      const off = document.createElement('canvas');
+      off.width = width;
+      off.height = height;
+      const ctx = off.getContext('2d');
+      ctx.drawImage(renderer.domElement, 0, 0);
+
+      // Restore interactive size
+      renderer.setPixelRatio(prevPR);
+      renderer.setSize(container.clientWidth, container.clientHeight);
+      camera.aspect = container.clientWidth / container.clientHeight;
+      camera.updateProjectionMatrix();
+      return off;
+    }
+
+    function build2x2Sheet(views, mode) {
+      const prevMode = currentMode;
+      applyViewMode(mode);
+      const cellW = 640;
+      const cellH = 480;
+      const sheet = document.createElement('canvas');
+      sheet.width = cellW * 2;
+      sheet.height = cellH * 2;
+      const ctx = sheet.getContext('2d');
+      ctx.fillStyle = '#14161a';
+      ctx.fillRect(0, 0, sheet.width, sheet.height);
+
+      views.forEach((v, idx) => {
+        const col = idx % 2;
+        const row = Math.floor(idx / 2);
+        const snap = renderSnapshotCanvas(cellW, cellH, v.azim, v.elev, v.dist || 2.65);
+        ctx.drawImage(snap, col * cellW, row * cellH);
+
+        // Label badge
+        ctx.fillStyle = 'rgba(15, 20, 28, 0.78)';
+        ctx.fillRect(col * cellW + 10, row * cellH + 10, 230, 28);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 14px sans-serif';
+        ctx.fillText(v.label, col * cellW + 18, row * cellH + 29);
+      });
+
+      // Divider lines
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cellW, 0); ctx.lineTo(cellW, cellH * 2);
+      ctx.moveTo(0, cellH); ctx.lineTo(cellW * 2, cellH);
+      ctx.stroke();
+
+      applyViewMode(prevMode);
+      return sheet.toDataURL('image/png');
+    }
+
+    async function captureAndUpload(diagnostics) {
+      statusEl.textContent = 'Capturing multi-angle & clay renders...';
+      const views = [
+        { label: '1. Hero Front-Right 3/4', azim: 32, elev: 20, dist: 2.55 },
+        { label: '2. Front Straight-On', azim: 0, elev: 6, dist: 2.45 },
+        { label: '3. Top Deck / Overhead', azim: 18, elev: 66, dist: 2.55 },
+        { label: '4. Back-Left 3/4', azim: -145, elev: 22, dist: 2.6 },
+      ];
+
+      const shadedGrid = build2x2Sheet(views, 'shaded');
+      const skipHeavyClay = (diagnostics?.meshCount || 0) > 1500 || (diagnostics?.totalTriangles || 0) > 600000;
+      const clayGrid = skipHeavyClay ? null : build2x2Sheet(views, 'clay');
+
+      // High-res hero closeup
+      applyViewMode('shaded');
+      const heroCanvas = renderSnapshotCanvas(1024, 768, 28, 18, 2.15);
+      const heroCloseup = heroCanvas.toDataURL('image/png');
+
+      // Also capture side profile + top-front closeup for detail inspection
+      const detailViews = [
+        { label: '5. Left Side Profile', azim: -90, elev: 8, dist: 2.45 },
+        { label: '6. Right Side Profile', azim: 90, elev: 8, dist: 2.45 },
+        { label: '7. Lens / Front Close-Up', azim: 22, elev: 10, dist: 1.75 },
+        { label: '8. Top Deck Close-Up', azim: 12, elev: 52, dist: 1.85 },
+      ];
+      const detailGrid = build2x2Sheet(detailViews, 'shaded');
+
+      const imagesPayload = {
+        shaded_grid: shadedGrid,
+        hero_closeup: heroCloseup,
+        detail_grid: detailGrid,
+      };
+      if (clayGrid) imagesPayload.clay_grid = clayGrid;
+
+      if (customCamParam) {
+        const parts = customCamParam.split(',');
+        const cAz = Number(parts[0]) || 30;
+        const cEl = Number(parts[1]) || 20;
+        const cDist = Number(parts[2]) || 2.0;
+        const cMode = parts[3] === 'clay' ? 'clay' : (parts[3] === 'wire' ? 'wire' : 'shaded');
+        const cName = (parts[4] || 'custom_shot').replace(/[^a-zA-Z0-9_-]/g, '');
+        applyViewMode(cMode);
+        const cCanvas = renderSnapshotCanvas(1024, 768, cAz, cEl, cDist);
+        imagesPayload[cName] = cCanvas.toDataURL('image/png');
+        applyViewMode('shaded');
+      }
+
+      const res = await fetch('/api/save-capture', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          version: requestedBaseDir ? undefined : currentVersion,
+          baseDir: requestedBaseDir || undefined,
+          diagnostics,
+          images: imagesPayload,
+        }),
+      });
+      const out = await res.json();
+      setCameraAngle(32, 20, 2.55);
+      statusEl.textContent = out.ok ? `CAPTURE_COMPLETE (${currentVersion})` : `CAPTURE_ERROR: ${out.error}`;
+      document.title = `CAPTURE_COMPLETE:${currentVersion}`;
+    }
+
+    async function loadVersion(version, baseDirOverride = '') {
+      clearModel();
+      currentVersion = baseDirOverride || version;
+      statusEl.textContent = `Loading ${currentVersion}...`;
+      const runtimeErrors = [];
+
+      try {
+        const modUrl = baseDirOverride
+          ? `/${baseDirOverride.replace(/^\/+/, '')}/model.js?t=${Date.now()}`
+          : `/versions/${version}/model.js?t=${Date.now()}`;
+        const mod = await import(modUrl);
+        const factory = mod.createModel || mod.default;
+        if (typeof factory !== 'function') {
+          throw new Error('Module must export createModel(THREE)');
+        }
+
+        // Optional helper addons passed as 2nd arg for later rounds
+        const addons = { RoundedBoxGeometry, BufferGeometryUtils };
+        const group = await factory(THREE, addons);
+        if (!group || !group.isObject3D) {
+          throw new Error('createModel(THREE) did not return a THREE.Object3D/Group');
+        }
+        if (Array.isArray(group.userData?.partErrors) && group.userData.partErrors.length > 0) {
+          runtimeErrors.push(...group.userData.partErrors);
+        }
+
+        // Optional generic scene environment settings (e.g., sky/twilight backdrop for large/floating dioramas)
+        const sEnv = group.userData?.sceneEnv;
+        if (sEnv && typeof sEnv === 'object') {
+          if (sEnv.background !== undefined) scene.background = new THREE.Color(sEnv.background);
+          if (sEnv.hideGrid) grid.visible = false;
+          if (sEnv.hideFloor) floor.visible = false;
+          if (sEnv.fogColor !== undefined) {
+            scene.fog = new THREE.Fog(sEnv.fogColor, sEnv.fogNear ?? 14, sEnv.fogFar ?? 45);
+          }
+          if (typeof sEnv.hemiIntensity === 'number') hemi.intensity = sEnv.hemiIntensity;
+          if (typeof sEnv.keyIntensity === 'number') keyLight.intensity = sEnv.keyIntensity;
+          if (typeof sEnv.exposure === 'number') renderer.toneMappingExposure = sEnv.exposure;
+        }
+
+        group.traverse((obj) => {
+          if (obj.isMesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            originalMaterials.set(obj, obj.material);
+          }
+        });
+
+        scene.add(group);
+        currentRoot = group;
+
+        // Compute framing safely (ignoring any NaN meshes)
+        const box = new THREE.Box3();
+        group.updateMatrixWorld(true);
+        group.traverse((obj) => {
+          if (!obj.isMesh || !obj.geometry) return;
+          const b = new THREE.Box3().setFromObject(obj);
+          if (Number.isFinite(b.min.x) && Number.isFinite(b.max.x)) {
+            box.union(b);
+          }
+        });
+        const sphere = new THREE.Sphere();
+        box.getBoundingSphere(sphere);
+        modelCenter.copy(sphere.center);
+        modelRadius = Math.max(sphere.radius, 0.25);
+
+        // Auto-scale directional shadow frustum & camera far plane to fit any asset or large scene
+        const sd = Math.max(3.5, modelRadius * 1.8);
+        keyLight.position.set(
+          modelCenter.x + modelRadius * 2.4,
+          modelCenter.y + modelRadius * 3.4,
+          modelCenter.z + modelRadius * 2.8
+        );
+        keyLight.target.position.copy(modelCenter);
+        keyLight.target.updateMatrixWorld();
+        keyLight.shadow.camera.left = -sd;
+        keyLight.shadow.camera.right = sd;
+        keyLight.shadow.camera.top = sd;
+        keyLight.shadow.camera.bottom = -sd;
+        keyLight.shadow.camera.near = Math.max(0.2, modelRadius * 0.2);
+        keyLight.shadow.camera.far = Math.max(25, modelRadius * 12);
+        keyLight.shadow.camera.updateProjectionMatrix();
+        camera.far = Math.max(200, modelRadius * 40);
+        camera.updateProjectionMatrix();
+
+        const diag = analyzeModel(group, runtimeErrors);
+        hudEl.textContent =
+          `Version: ${version}\n` +
+          `Meshes: ${diag.meshCount} | Tris: ${diag.totalTriangles.toLocaleString()}\n` +
+          `Primitives: ${(diag.primitiveRatio * 100).toFixed(1)}% | AdvGeo: ${diag.advancedGeoCount}\n` +
+          `Textured Mats: ${diag.texturedMaterials}/${diag.uniqueMaterials}\n` +
+          `Size: [${diag.boundingBox.size.join(', ')}] | GroundY: ${diag.groundOffsetY}\n` +
+          `Floating: ${diag.floatingCount}\n` +
+          `GeoTypes: ${JSON.stringify(diag.geometryTypes)}`;
+
+        setCameraAngle(32, 20, 2.55);
+        renderer.render(scene, camera);
+        window.__LAST_DIAG__ = diag;
+
+        if (autoCapture) {
+          await captureAndUpload(diag);
+        } else {
+          statusEl.textContent = `Loaded ${version}`;
+        }
+      } catch (err) {
+        console.error(err);
+        runtimeErrors.push(err.stack || err.message);
+        hudEl.textContent = `ERROR loading ${version}:\n${err.message}`;
+        statusEl.textContent = `LOAD_ERROR: ${err.message}`;
+        if (autoCapture) {
+          await fetch('/api/save-capture', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              version: requestedBaseDir ? undefined : version,
+              baseDir: requestedBaseDir || undefined,
+              diagnostics: { version: currentVersion, runtimeErrors },
+              images: {},
+            }),
+          });
+          document.title = `CAPTURE_ERROR:${version}`;
+        }
+      }
+    }
+
+    async function init() {
+      const res = await fetch('/api/versions');
+      const { versions } = await res.json();
+      versionSelect.innerHTML = '';
+      for (const v of versions) {
+        const opt = document.createElement('option');
+        opt.value = v;
+        opt.textContent = v;
+        versionSelect.appendChild(opt);
+      }
+
+      if (requestedBaseDir) {
+        await loadVersion('', requestedBaseDir);
+        return;
+      }
+      const target = requestedVersion || versions[versions.length - 1] || '';
+      if (target) {
+        versionSelect.value = target;
+        await loadVersion(target);
+      } else {
+        statusEl.textContent = 'No versions yet';
+        hudEl.textContent = 'Waiting for first generated model...';
+      }
+    }
+
+    versionSelect.addEventListener('change', () => loadVersion(versionSelect.value));
+    document.getElementById('btnShaded').addEventListener('click', () => applyViewMode('shaded'));
+    document.getElementById('btnClay').addEventListener('click', () => applyViewMode('clay'));
+    document.getElementById('btnWire').addEventListener('click', () => applyViewMode('wire'));
+    document.getElementById('btnCapture').addEventListener('click', () => {
+      if (window.__LAST_DIAG__) captureAndUpload(window.__LAST_DIAG__);
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = container.clientWidth / container.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(container.clientWidth, container.clientHeight);
+    });
+
+    window.addEventListener('message', (ev) => {
+      if (ev.data && ev.data.type === 'VIDE3D_GRAB_SNAPSHOT') {
+        renderer.render(scene, camera);
+        const dataUrl = renderer.domElement.toDataURL('image/png');
+        window.parent.postMessage({ type: 'VIDE3D_SNAPSHOT_RESULT', dataUrl }, '*');
+      }
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+    init();
+  </script>
+</body>
+</html>

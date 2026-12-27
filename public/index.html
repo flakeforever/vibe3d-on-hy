@@ -1,0 +1,1069 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vide3D on Hy — Wish-Style 3D-as-Code Studio</title>
+  <style>
+    :root {
+      --bg: #0f131a;
+      --panel: #161b25;
+      --panel-2: #1d2432;
+      --border: #2a3345;
+      --text: #e6ecf5;
+      --muted: #8c99b0;
+      --accent: #3b82f6;
+      --accent-2: #60a5fa;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif; font-size: 13px; overflow: hidden; }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+
+    /* Topbar */
+    #topbar {
+      height: 52px; background: var(--panel); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 14px; padding: 0 18px;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; letter-spacing: 0.3px; }
+    .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, #60a5fa, #22c55e); box-shadow: 0 0 10px #3b82f6; }
+    .nav-tabs { display: flex; gap: 6px; margin-left: 16px; }
+    .nav-tab {
+      background: transparent; border: 1px solid transparent; color: var(--muted);
+      padding: 6px 12px; border-radius: 7px; font-weight: 500;
+    }
+    .nav-tab:hover { color: var(--text); background: var(--panel-2); }
+    .nav-tab.active { background: rgba(59,130,246,0.16); color: var(--accent-2); border-color: rgba(59,130,246,0.35); }
+    .spacer { flex: 1; }
+    .api-pill {
+      display: flex; align-items: center; gap: 8px; padding: 5px 11px; border-radius: 999px;
+      background: var(--panel-2); border: 1px solid var(--border); font-size: 12px; color: var(--muted);
+      cursor: pointer;
+    }
+    .api-pill:hover { border-color: var(--accent); color: var(--text); }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+    .status-dot.busy { background: var(--amber); animation: pulse 1.2s infinite; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+    .btn {
+      background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+      padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 500;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn:hover { border-color: #4b5a75; background: #242d3e; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn.primary:hover { background: #2563eb; }
+    .btn.danger { background: rgba(239,68,68,0.16); border-color: rgba(239,68,68,0.4); color: #fca5a5; }
+    .btn.danger:hover { background: rgba(239,68,68,0.28); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* Main Workspace Layout */
+    #app { height: calc(100vh - 52px); display: flex; }
+    .view { display: none; width: 100%; height: 100%; }
+    .view.active { display: flex; }
+
+    /* Sidebar */
+    #sidebar {
+      width: 290px; min-width: 260px; background: var(--panel); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+    }
+    .side-head {
+      padding: 12px 14px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .run-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .run-card {
+      display: flex; gap: 10px; padding: 8px; border-radius: 9px; border: 1px solid transparent;
+      background: var(--panel-2); cursor: pointer; align-items: center;
+    }
+    .run-card:hover { border-color: #3e4d69; }
+    .run-card.active { border-color: var(--accent); background: rgba(59,130,246,0.12); }
+    .run-thumb {
+      width: 56px; height: 46px; border-radius: 6px; background: #0c1017; object-fit: cover; flex-shrink: 0;
+      border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 11px;
+    }
+    .run-info { flex: 1; min-width: 0; }
+    .run-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; }
+    .run-meta { display: flex; flex-wrap: wrap; gap: 5px; font-size: 11px; color: var(--muted); }
+    .badge {
+      padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 600;
+      background: rgba(148,163,184,0.14); color: #cbd5e1;
+    }
+    .badge.pass { background: rgba(34,197,94,0.18); color: #86efac; }
+    .badge.run { background: rgba(245,158,11,0.2); color: #fcd34d; }
+    .badge.domain { background: rgba(59,130,246,0.16); color: #93c5fd; }
+
+    /* Center + Right Area */
+    #main-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .asset-header {
+      padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+    .asset-header h2 { font-size: 15px; font-weight: 600; }
+    .stage-pill-group { display: flex; gap: 4px; background: var(--bg); padding: 3px; border-radius: 7px; border: 1px solid var(--border); }
+    .stage-pill {
+      background: transparent; border: none; color: var(--muted); padding: 4px 10px; border-radius: 5px; font-size: 12px;
+    }
+    .stage-pill.active { background: var(--accent); color: #fff; }
+    .stepper {
+      display: flex; align-items: center; gap: 6px; padding: 7px 16px;
+      background: #121721; border-bottom: 1px solid var(--border); font-size: 11.5px; overflow-x: auto;
+    }
+    .step-node {
+      display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
+      background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); white-space: nowrap;
+    }
+    .step-node.done { background: rgba(34,197,94,0.14); color: #86efac; border-color: rgba(34,197,94,0.35); }
+    .step-node.active { background: rgba(59,130,246,0.2); color: #93c5fd; border-color: rgba(59,130,246,0.5); font-weight: 600; }
+    .step-arrow { color: #475569; }
+    .tpl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .tpl-btn {
+      text-align: left; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px 10px; display: flex; flex-direction: column; gap: 3px;
+    }
+    .tpl-btn:hover { border-color: var(--accent); background: rgba(59,130,246,0.09); }
+    .tpl-btn .t-dom { font-size: 10px; color: var(--accent-2); font-family: ui-monospace, Consolas, monospace; }
+    .tpl-btn .t-name { font-size: 12.5px; font-weight: 600; color: var(--text); }
+
+    .workspace-split { flex: 1; display: flex; min-height: 0; }
+    .viewport-col { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; background: #0c0f14; }
+    #viewerFrame { width: 100%; flex: 1; border: none; background: #14161a; }
+    .empty-state {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      color: var(--muted); gap: 12px; padding: 24px; text-align: center;
+    }
+
+    /* Right Inspector Panel */
+    #inspector {
+      width: 390px; min-width: 340px; background: var(--panel); border-left: 1px solid var(--border);
+      display: flex; flex-direction: column;
+    }
+    .sub-tabs { display: flex; border-bottom: 1px solid var(--border); padding: 0 10px; gap: 4px; }
+    .sub-tab {
+      background: none; border: none; border-bottom: 2px solid transparent; color: var(--muted);
+      padding: 10px 10px 8px; font-size: 12px; font-weight: 500;
+    }
+    .sub-tab.active { color: var(--accent-2); border-bottom-color: var(--accent); }
+    .sub-pane { display: none; flex: 1; overflow-y: auto; padding: 14px; flex-direction: column; gap: 12px; }
+    .sub-pane.active { display: flex; }
+
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 12px; color: var(--muted); font-weight: 500; }
+    .field input, .field select, .field textarea {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px;
+      outline: none; width: 100%;
+    }
+    .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); }
+    .field textarea { resize: vertical; min-height: 82px; line-height: 1.5; }
+
+    .metrics-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .metric-box { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+    .metric-box .k { font-size: 11px; color: var(--muted); }
+    .metric-box .v { font-size: 15px; font-weight: 700; margin-top: 2px; font-family: ui-monospace, Consolas, monospace; }
+
+    .render-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+    .render-item { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+    .render-item img { width: 100%; display: block; cursor: zoom-in; }
+    .render-item .cap { padding: 6px 10px; font-size: 11px; color: var(--muted); }
+
+    pre.json-box {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+      font-family: ui-monospace, Consolas, monospace; font-size: 11px; line-height: 1.45;
+      overflow-x: auto; white-space: pre-wrap; color: #cbd5e1;
+    }
+
+    /* Live Log Drawer */
+    #log-bar {
+      height: 175px; background: #0a0d12; border-top: 1px solid var(--border);
+      display: flex; flex-direction: column;
+    }
+    .log-head {
+      padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 10px; font-size: 12px;
+    }
+    #log-output {
+      flex: 1; overflow-y: auto; padding: 8px 12px;
+      font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; line-height: 1.48;
+      color: #cbd5e1; white-space: pre-wrap;
+    }
+    .log-err { color: #f87171; }
+    .log-hi { color: #60a5fa; font-weight: 600; }
+
+    /* New Task & Skills Views */
+    .centered-page { max-width: 860px; width: 100%; margin: 24px auto; padding: 0 20px 30px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+    .card h3 { font-size: 15px; font-weight: 600; }
+    .row { display: flex; gap: 12px; }
+    .row > * { flex: 1; }
+    .ref-preview-strip { display: flex; gap: 8px; flex-wrap: wrap; }
+    .ref-thumb-wrap { position: relative; }
+    .ref-thumb-wrap img { width: 88px; height: 68px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); }
+    .ref-thumb-wrap button {
+      position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%;
+      background: var(--red); border: none; color: #fff; font-size: 11px; line-height: 18px;
+    }
+
+    /* Skills Editor Layout */
+    #skills-view { display: none; width: 100%; height: 100%; }
+    #skills-view.active { display: flex; }
+    .skill-list { width: 350px; min-width: 320px; background: var(--panel); border-right: 1px solid var(--border); overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
+    .skill-file-btn {
+      text-align: left; background: transparent; border: 1px solid transparent; padding: 7px 10px;
+      border-radius: 6px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; font-size: 11.5px;
+      word-break: break-all; line-height: 1.35;
+    }
+    .skill-file-btn:hover { background: var(--panel-2); color: var(--text); }
+    .skill-file-btn.active { background: rgba(59,130,246,0.16); color: var(--accent-2); border-color: rgba(59,130,246,0.35); }
+    .skill-editor-wrap { flex: 1; display: flex; flex-direction: column; padding: 14px; gap: 10px; }
+    #skillTextarea {
+      flex: 1; background: #0a0d12; border: 1px solid var(--border); border-radius: 8px; padding: 14px;
+      font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; line-height: 1.55; resize: none;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.68); z-index: 50;
+      display: none; align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      width: 540px; max-width: 96vw; max-height: 92vh; overflow-y: auto; padding: 18px;
+      display: flex; flex-direction: column; gap: 14px; box-shadow: 0 20px 50px rgba(0,0,0,0.55);
+    }
+    .modal.wide { width: 920px; }
+    .modal-head { display: flex; align-items: center; justify-content: space-between; }
+    .modal-head h3 { font-size: 15px; }
+    #annotCanvas { width: 100%; border-radius: 8px; border: 1px solid var(--border); cursor: crosshair; background: #000; }
+    .hint { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+    .toast {
+      position: fixed; right: 18px; bottom: 18px; background: #1e293b; border: 1px solid var(--accent);
+      color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 12.5px; z-index: 99;
+      display: none; box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+  </style>
+</head>
+<body>
+  <div id="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span>Vide3D on Hy</span>
+      <span style="font-size:11px;color:var(--muted);font-weight:400;">Wish-Style Single-Asset 3D Studio</span>
+    </div>
+    <div class="nav-tabs">
+      <button class="nav-tab active" data-view="studio">Workspace</button>
+      <button class="nav-tab" data-view="create">+ New Asset</button>
+      <button class="nav-tab" data-view="skills">Domain Skills</button>
+    </div>
+    <div class="spacer"></div>
+    <div id="jobBadge" class="api-pill" style="display:none;">
+      <span class="status-dot busy"></span>
+      <span id="jobBadgeText">Running...</span>
+    </div>
+    <div id="apiPill" class="api-pill" title="Configure API endpoint and model settings">
+      <span class="status-dot"></span>
+      <span id="apiPillText">Loading config...</span>
+    </div>
+  </div>
+
+  <div id="app">
+    <!-- VIEW 1: STUDIO WORKSPACE -->
+    <div id="studio-view" class="view active">
+      <div id="sidebar">
+        <div class="side-head">
+          <strong>Assets (<span id="runCount">0</span>)</strong>
+          <button class="btn primary" id="btnGoCreate">+ New</button>
+        </div>
+        <div id="runList" class="run-list"></div>
+      </div>
+
+      <div id="main-col">
+        <div class="asset-header" id="assetHeader" style="display:none;">
+          <h2 id="selTitle">—</h2>
+          <span id="selDomain" class="badge domain">—</span>
+          <div class="stage-pill-group">
+            <button class="stage-pill" id="btnViewS1">Stage 1 Blockout</button>
+            <button class="stage-pill active" id="btnViewS3">Stage 3 Detail</button>
+          </div>
+          <div class="spacer"></div>
+          <button class="btn" id="btnResumeS3" title="Continue from Stage 1 into Stage 3 detailing">Resume to Stage 3</button>
+          <button class="btn" id="btnExportHtml">Export HTML</button>
+          <button class="btn" id="btnOpenViewer">Open Viewer</button>
+          <button class="btn danger" id="btnDeleteRun" title="Delete this asset directory">Delete</button>
+        </div>
+
+        <div id="pipelineStepper" class="stepper" style="display:none;">
+          <span class="step-node" data-step="STAGE_0">0. Triage & Concept</span>
+          <span class="step-arrow">→</span>
+          <span class="step-node" data-step="STAGE_1">1. Macro Blockout</span>
+          <span class="step-arrow">→</span>
+          <span class="step-node" data-step="STAGE_2">2. Detail Plan</span>
+          <span class="step-arrow">→</span>
+          <span class="step-node" data-step="STAGE_3">3. Detail Build</span>
+          <span class="step-arrow">→</span>
+          <span class="step-node" data-step="FINAL_PASS">✓ Verified</span>
+          <div class="spacer"></div>
+          <span id="stepperMeta" style="color:var(--muted);font-family:ui-monospace,Consolas,monospace;font-size:11px;"></span>
+        </div>
+
+        <div class="workspace-split">
+          <div class="viewport-col">
+            <div id="emptyViewport" class="empty-state">
+              <div style="font-size:16px;font-weight:600;color:var(--text);">Select an asset to inspect, or click "+ New Asset" to start modeling</div>
+              <div class="hint" style="max-width:500px;">
+                The full pipeline runs autonomously via your OpenAI-compatible multimodal reasoning model:<br/>
+                Stage 0 Domain Triage → Stage 1 Macro Blockout & Vision Audit → Stage 2 Detail Plan → Stage 3 High-Craft Build → Spoken & Redline Screenshot Revision.
+              </div>
+              <button class="btn primary" onclick="switchView('create')">+ Create First 3D Asset</button>
+            </div>
+            <iframe id="viewerFrame" style="display:none;"></iframe>
+          </div>
+
+          <div id="inspector">
+            <div class="sub-tabs">
+              <button class="sub-tab active" data-sub="feedback">Visual Revision</button>
+              <button class="sub-tab" data-sub="renders">Multi-View Renders</button>
+              <button class="sub-tab" data-sub="info">Diagnostics & Plan</button>
+            </div>
+
+            <!-- Feedback Subpane -->
+            <div id="sub-feedback" class="sub-pane active">
+              <div class="hint">Describe 1–2 focused changes to the current 3D model, optionally attaching a <strong>hand-drawn redline screenshot</strong>. The agent inspects the code, applies surgical patches, and re-renders to verify.</div>
+              <div class="field">
+                <label>Revision Instructions</label>
+                <textarea id="fbText" placeholder="e.g., Change the lower eave trim frame to match the upper gold hexagonal frame and align its corners precisely with the six roof corners..."></textarea>
+              </div>
+              <div class="field">
+                <label>Annotated Screenshot (optional, recommended for spatial precision)</label>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button class="btn" id="btnSnapAnnotate">📷 Capture 3D View & Redline</button>
+                  <label class="btn" style="margin:0;">
+                    📁 Upload Image
+                    <input id="fbFileInput" type="file" accept="image/*" style="display:none;" />
+                  </label>
+                </div>
+                <div id="fbImgPreview" style="margin-top:8px;display:none;">
+                  <img id="fbImgTag" style="width:100%;border-radius:8px;border:1px solid var(--border);" />
+                  <button class="btn danger" id="btnClearFbImg" style="margin-top:6px;">Remove Image</button>
+                </div>
+              </div>
+              <button class="btn primary" id="btnSubmitFeedback" style="justify-content:center;padding:9px;">🚀 Send Revision Request</button>
+            </div>
+
+            <!-- Renders Subpane -->
+            <div id="sub-renders" class="sub-pane">
+              <div id="renderGallery" class="render-grid"></div>
+            </div>
+
+            <!-- Info Subpane -->
+            <div id="sub-info" class="sub-pane">
+              <div id="metricsGrid" class="metrics-grid"></div>
+              <div class="field">
+                <label>Stage 0 Concept Card (concept.json)</label>
+                <pre id="conceptJson" class="json-box">—</pre>
+              </div>
+              <div class="field">
+                <label>Stage 2 Detail Plan (detail_plan.json)</label>
+                <pre id="detailPlanJson" class="json-box">—</pre>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="log-bar">
+          <div class="log-head">
+            <strong>Live Reasoning & Build Stream</strong>
+            <span id="logJobStage" class="badge">Idle</span>
+            <div class="spacer"></div>
+            <button class="btn" id="btnClearLog" style="padding:3px 8px;">Clear</button>
+            <button class="btn danger" id="btnStopJob" style="padding:3px 8px;display:none;">Stop Job</button>
+          </div>
+          <div id="log-output">Waiting for a job to start...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW 2: CREATE NEW ASSET -->
+    <div id="create-view" class="view">
+      <div class="centered-page">
+        <div class="card">
+          <h3>Create New Single-Asset 3D Modeling Job</h3>
+          <div class="hint">In Stage 0, the agent automatically classifies your prompt into one of 6 specialized domains (Hard-Surface Product, Organic Botanical, Architecture, Mechanical Vehicle, Furniture & Interior, or Terrain & Site) and loads that domain's Stage 1 & Stage 3 engineering criteria.</div>
+          <div class="row">
+            <div class="field">
+              <label>Asset ID (letters, numbers, underscores; leave blank to auto-generate)</label>
+              <input id="newName" placeholder="e.g., vintage_camera_01" />
+            </div>
+            <div class="field">
+              <label>Target Stage</label>
+              <select id="newStopAfter">
+                <option value="stage3" selected>Stage 0 → Stage 3 (Full collector-grade detailing, ~20–30 min)</option>
+                <option value="stage1">Stage 0 → Stage 1 only (Macro blockout & proportion check, ~5–10 min)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label>Quick-Fill 6-Domain Starter Templates</label>
+            <div id="tplGrid" class="tpl-grid"></div>
+          </div>
+          <div class="field">
+            <label>Asset Modeling Prompt (be specific about structure, style, and materials)</label>
+            <textarea id="newPrompt" style="min-height:110px;" placeholder="e.g., A vintage Italian semi-automatic espresso machine with dual pressure gauges, chrome E61 group head and portafilter, steam wand knobs, top cup-warmer rail, slatted stainless drip grate, and brass nameplate"></textarea>
+          </div>
+          <div class="field">
+            <label>Optional: Style Reference Images (image + text, multiple supported)</label>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <label class="btn" style="margin:0;">
+                🖼️ Add Reference Images
+                <input id="newRefInput" type="file" accept="image/*" multiple style="display:none;" />
+              </label>
+              <span class="hint">Upload existing renders to match palette, materials, and visual cohesion</span>
+            </div>
+            <div id="newRefStrip" class="ref-preview-strip" style="margin-top:8px;"></div>
+            <input id="newRefNote" placeholder="Optional note (e.g., Match the pale bluestone, vermilion lacquer, and gilded trim palette in the reference)" style="margin-top:6px;" />
+          </div>
+          <div style="display:flex;gap:10px;justify-content:flex-end;">
+            <button class="btn" onclick="switchView('studio')">Cancel</button>
+            <button class="btn primary" id="btnStartNew" style="padding:8px 18px;">🚀 Start Autonomous 3D Modeling</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Built-in 6-Domain Taxonomy (Auto-Selected in Stage 0)</h3>
+          <div id="domainCards" class="metrics-grid" style="grid-template-columns:repeat(3,1fr);"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW 3: SKILLS EDITOR -->
+    <div id="skills-view" class="view">
+      <div class="skill-list" id="skillList"></div>
+      <div class="skill-editor-wrap">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <strong id="skillFileTitle">Select a skill document on the left to inspect or edit</strong>
+          <div class="spacer"></div>
+          <button class="btn primary" id="btnSaveSkill" disabled>💾 Save Changes</button>
+        </div>
+        <textarea id="skillTextarea" spellcheck="false" placeholder="Select a workflow skill, CAD Kit API reference, or domain acceptance checklist..."></textarea>
+      </div>
+    </div>
+  </div>
+
+  <!-- API SETTINGS MODAL -->
+  <div id="cfgModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>API & Local Environment Settings</h3>
+        <button class="btn" id="btnCloseCfg">Close</button>
+      </div>
+      <div class="field">
+        <label>OpenAI-Compatible API Base URL</label>
+        <input id="cfgBaseUrl" placeholder="http://127.0.0.1:8080/v1" />
+      </div>
+      <div class="row">
+        <div class="field">
+          <label>API Key</label>
+          <input id="cfgApiKey" placeholder="sk-local" />
+        </div>
+        <div class="field">
+          <label>Model ID</label>
+          <input id="cfgModel" placeholder="your-multimodal-model-id" />
+        </div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label>Reasoning Effort (reasoning_effort)</label>
+          <select id="cfgEffort">
+            <option value="high">high (Recommended for reasoning models)</option>
+            <option value="medium">medium</option>
+            <option value="low">low</option>
+            <option value="none">none (Disable thinking tokens)</option>
+            <option value="omit">Omit parameter (for endpoints without reasoning_effort)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Server Port (restart required)</label>
+          <input id="cfgPort" type="number" />
+        </div>
+      </div>
+      <div class="field">
+        <label>Headless Chrome/Edge Path (leave blank to auto-detect)</label>
+        <input id="cfgBrowser" placeholder="Auto-detect system Chrome / Edge / Chromium" />
+        <div id="cfgBrowserStatus" class="hint"></div>
+      </div>
+      <div id="cfgTestResult" class="hint" style="padding:8px 10px;background:var(--bg);border-radius:7px;display:none;"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button class="btn" id="btnTestApi">🔌 Test API Connection</button>
+        <button class="btn primary" id="btnSaveCfg">💾 Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- REDLINE ANNOTATOR MODAL -->
+  <div id="annotModal" class="modal-backdrop">
+    <div class="modal wide">
+      <div class="modal-head">
+        <h3>Draw Redline Annotations on 3D Screenshot</h3>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button class="btn" id="brushRed" style="border-color:#ef4444;color:#fca5a5;">🔴 Red</button>
+          <button class="btn" id="brushGreen" style="border-color:#22c55e;color:#86efac;">🟢 Green</button>
+          <button class="btn" id="btnUndoAnnot">↶ Undo</button>
+          <button class="btn" id="btnResetAnnot">↺ Reset</button>
+          <button class="btn" id="btnCancelAnnot">Cancel</button>
+          <button class="btn primary" id="btnApplyAnnot">✓ Attach Screenshot</button>
+        </div>
+      </div>
+      <canvas id="annotCanvas"></canvas>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const state = {
+      runs: [],
+      selectedRun: null,
+      selectedStage: 'stage3',
+      selectedDetail: null,
+      activeJob: null,
+      fbImageDataUrl: null,
+      newRefImages: [],
+      currentSkillFile: null,
+    };
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => { el.style.display = 'none'; }, 3200);
+    }
+
+    function switchView(name) {
+      document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
+      document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `${name}-view`));
+      if (name === 'skills' && !state.currentSkillFile) loadSkillList();
+    }
+    document.querySelectorAll('.nav-tab').forEach((b) => b.onclick = () => switchView(b.dataset.view));
+    document.getElementById('btnGoCreate').onclick = () => switchView('create');
+
+    document.querySelectorAll('.sub-tab').forEach((b) => {
+      b.onclick = () => {
+        document.querySelectorAll('.sub-tab').forEach((x) => x.classList.toggle('active', x === b));
+        document.querySelectorAll('.sub-pane').forEach((p) => p.classList.toggle('active', p.id === `sub-${b.dataset.sub}`));
+      };
+    });
+
+    // --- Config ---
+    async function loadConfigUI() {
+      const r = await fetch('/api/config').then((x) => x.json());
+      const c = r.config;
+      document.getElementById('apiPillText').textContent = `${c.model} @ ${c.baseUrl.replace(/^https?:\/\//, '')}`;
+      document.getElementById('cfgBaseUrl').value = c.baseUrl || '';
+      document.getElementById('cfgApiKey').value = c.apiKey || '';
+      document.getElementById('cfgModel').value = c.model || '';
+      document.getElementById('cfgEffort').value = c.reasoningEffort || 'high';
+      document.getElementById('cfgPort').value = c.port || 3460;
+      document.getElementById('cfgBrowser').value = c.browserPath || '';
+      document.getElementById('cfgBrowserStatus').textContent = r.detectedBrowser
+        ? `✓ Headless browser detected: ${r.detectedBrowser}`
+        : `⚠ No Chrome/Edge detected: ${r.browserError}`;
+    }
+
+    document.getElementById('apiPill').onclick = () => { loadConfigUI(); document.getElementById('cfgModal').classList.add('open'); };
+    document.getElementById('btnCloseCfg').onclick = () => document.getElementById('cfgModal').classList.remove('open');
+    document.getElementById('btnSaveCfg').onclick = async () => {
+      const payload = {
+        baseUrl: document.getElementById('cfgBaseUrl').value,
+        apiKey: document.getElementById('cfgApiKey').value,
+        model: document.getElementById('cfgModel').value,
+        reasoningEffort: document.getElementById('cfgEffort').value,
+        port: Number(document.getElementById('cfgPort').value) || 3460,
+        browserPath: document.getElementById('cfgBrowser').value,
+      };
+      await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      await loadConfigUI();
+      document.getElementById('cfgModal').classList.remove('open');
+      toast('API settings saved and applied immediately');
+    };
+    document.getElementById('btnTestApi').onclick = async () => {
+      const box = document.getElementById('cfgTestResult');
+      box.style.display = 'block';
+      box.textContent = 'Testing connection...';
+      const payload = {
+        baseUrl: document.getElementById('cfgBaseUrl').value,
+        apiKey: document.getElementById('cfgApiKey').value,
+      };
+      const res = await fetch('/api/config/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).then((x) => x.json());
+      if (res.ok) {
+        box.style.color = '#86efac';
+        box.textContent = `✓ Connected (${res.elapsedMs}ms)! Available models: ${res.models.join(', ') || '(none listed)'}`;
+      } else {
+        box.style.color = '#fca5a5';
+        box.textContent = `✗ Connection failed (HTTP ${res.status}): ${res.error}`;
+      }
+    };
+
+    // --- Domains & Skills ---
+    async function loadDomains() {
+      const data = await fetch('/api/domains').then((x) => x.json());
+      const wrap = document.getElementById('domainCards');
+      wrap.innerHTML = data.domains.map((d) => `
+        <div class="metric-box">
+          <div style="font-weight:600;color:#93c5fd;margin-bottom:4px;">${d.name || d.id}</div>
+          <div class="hint" style="font-family:ui-monospace,Consolas,monospace;font-size:10.5px;margin-bottom:4px;">${d.id}</div>
+          <div class="hint">${d.examples || d.description || ''}</div>
+        </div>
+      `).join('');
+    }
+
+    async function loadSkillList() {
+      const data = await fetch('/api/domains').then((x) => x.json());
+      const list = document.getElementById('skillList');
+      list.innerHTML = '';
+      for (const f of data.skillFiles) {
+        const b = document.createElement('button');
+        b.className = 'skill-file-btn' + (state.currentSkillFile === f ? ' active' : '');
+        b.textContent = f;
+        b.onclick = () => openSkillFile(f);
+        list.appendChild(b);
+      }
+      if (!state.currentSkillFile && data.skillFiles.length > 0) openSkillFile(data.skillFiles[0]);
+    }
+
+    async function openSkillFile(file) {
+      state.currentSkillFile = file;
+      document.querySelectorAll('.skill-file-btn').forEach((b) => b.classList.toggle('active', b.textContent === file));
+      const data = await fetch(`/api/skills?file=${encodeURIComponent(file)}`).then((x) => x.json());
+      document.getElementById('skillFileTitle').textContent = `skills/${file}`;
+      document.getElementById('skillTextarea').value = data.content || '';
+      document.getElementById('btnSaveSkill').disabled = false;
+    }
+
+    document.getElementById('btnSaveSkill').onclick = async () => {
+      if (!state.currentSkillFile) return;
+      await fetch('/api/skills', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ file: state.currentSkillFile, content: document.getElementById('skillTextarea').value }),
+      });
+      toast(`Saved skills/${state.currentSkillFile}`);
+    };
+
+    // --- Runs & Viewport ---
+    async function refreshRuns(keepSelection = true) {
+      const data = await fetch('/api/runs').then((x) => x.json());
+      state.runs = data.runs || [];
+      updateJobUI(data.activeJob);
+      document.getElementById('runCount').textContent = state.runs.length;
+      const list = document.getElementById('runList');
+      list.innerHTML = '';
+      if (state.runs.length === 0) {
+        list.innerHTML = '<div class="hint" style="padding:14px;text-align:center;">No assets yet. Click "+ New" to launch your first 3D modeling job.</div>';
+        return;
+      }
+      for (const r of state.runs) {
+        const card = document.createElement('div');
+        card.className = 'run-card' + (state.selectedRun === r.name ? ' active' : '');
+        const badgeCls = r.isRunning ? 'run' : (r.status === 'FINAL_PASS' ? 'pass' : '');
+        const thumb = r.heroUrl
+          ? `<img class="run-thumb" src="${r.heroUrl}?t=${Math.floor(r.mtime)}" />`
+          : `<div class="run-thumb">3D</div>`;
+        card.innerHTML = `
+          ${thumb}
+          <div class="run-info">
+            <div class="run-title">${r.objectName}</div>
+            <div class="run-meta">
+              <span class="badge ${badgeCls}">${r.isRunning ? 'RUNNING' : r.status}</span>
+              <span class="badge domain">${r.domain}</span>
+              ${r.metrics ? `<span>${r.metrics.meshes}m / ${(r.metrics.tris/1000).toFixed(0)}k△</span>` : ''}
+            </div>
+          </div>
+        `;
+        card.onclick = () => selectRun(r.name);
+        list.appendChild(card);
+      }
+      if (!keepSelection || !state.selectedRun) {
+        if (state.runs.length > 0 && !state.selectedRun) selectRun(state.runs[0].name);
+      }
+    }
+
+    async function selectRun(name) {
+      state.selectedRun = name;
+      document.querySelectorAll('.run-card').forEach((el, idx) => {
+        el.classList.toggle('active', state.runs[idx]?.name === name);
+      });
+      const detail = await fetch(`/api/runs/${encodeURIComponent(name)}`).then((x) => x.json());
+      state.selectedDetail = detail;
+      document.getElementById('assetHeader').style.display = 'flex';
+      document.getElementById('pipelineStepper').style.display = 'flex';
+      document.getElementById('selTitle').textContent = detail.concept?.objectName || detail.name;
+      document.getElementById('selDomain').textContent = detail.domain?.primaryDomain || 'pending';
+
+      state.selectedStage = detail.hasStage3 ? 'stage3' : 'stage1';
+      document.getElementById('btnViewS1').disabled = !detail.hasStage1;
+      document.getElementById('btnViewS3').disabled = !detail.hasStage3;
+      document.getElementById('btnResumeS3').style.display = detail.hasStage1 && !detail.hasStage3 ? 'inline-flex' : 'none';
+      updateStepper(detail);
+      renderSelectedStage();
+    }
+
+    function updateStepper(detail) {
+      if (!detail) return;
+      const order = ['STAGE_0', 'STAGE_1', 'STAGE_2', 'STAGE_3', 'FINAL_PASS'];
+      let curIdx = 0;
+      if (detail.stage3Eval?.passed) curIdx = 4;
+      else if (detail.hasStage3) curIdx = 3;
+      else if (detail.detailPlan) curIdx = 2;
+      else if (detail.hasStage1) curIdx = 1;
+      const isRunningThis = state.activeJob && state.activeJob.status === 'running' && state.activeJob.runName === detail.name;
+      if (isRunningThis && order.includes(state.activeJob.stage)) {
+        curIdx = Math.max(curIdx, order.indexOf(state.activeJob.stage));
+      }
+      document.querySelectorAll('#pipelineStepper .step-node').forEach((el) => {
+        const idx = order.indexOf(el.dataset.step);
+        el.classList.remove('done', 'active');
+        if (idx < curIdx || (curIdx === 4 && idx === 4)) el.classList.add('done');
+        else if (idx === curIdx) el.classList.add('active');
+      });
+      const diag = detail.diagnostics?.stage3 || detail.diagnostics?.stage1;
+      document.getElementById('stepperMeta').textContent = isRunningThis
+        ? `● Running (${state.activeJob.stage}) · 3D view auto-refreshes after each render`
+        : (diag ? `Meshes ${diag.meshCount} · ${(diag.totalTriangles||0).toLocaleString()} tris · floating=${diag.floatingCount||0}` : 'Waiting for first render...');
+    }
+
+    function renderSelectedStage() {
+      const d = state.selectedDetail;
+      if (!d) return;
+      const useS3 = state.selectedStage === 'stage3' && d.hasStage3;
+      document.getElementById('btnViewS1').classList.toggle('active', !useS3);
+      document.getElementById('btnViewS3').classList.toggle('active', useS3);
+
+      const subDir = useS3 ? 'stage3_detail' : 'stage1_blockout';
+      const hasModel = useS3 ? d.hasStage3 : d.hasStage1;
+      const frame = document.getElementById('viewerFrame');
+      const empty = document.getElementById('emptyViewport');
+      if (hasModel) {
+        empty.style.display = 'none';
+        frame.style.display = 'block';
+        frame.src = `/viewer.html?baseDir=runs/${encodeURIComponent(d.name)}/${subDir}&embed=1&t=${Date.now()}`;
+      } else {
+        frame.style.display = 'none';
+        empty.style.display = 'flex';
+      }
+
+      // Metrics
+      const diag = useS3 ? d.diagnostics.stage3 : d.diagnostics.stage1;
+      const mg = document.getElementById('metricsGrid');
+      if (diag) {
+        mg.innerHTML = `
+          <div class="metric-box"><div class="k">Meshes / Triangles</div><div class="v">${diag.meshCount} / ${(diag.totalTriangles||0).toLocaleString()}</div></div>
+          <div class="metric-box"><div class="k">Textured Mats / Prim Ratio</div><div class="v">${diag.texturedMaterials||0} / ${((diag.primitiveRatio||0)*100).toFixed(1)}%</div></div>
+          <div class="metric-box"><div class="k">Floating / Runtime Errors</div><div class="v" style="color:${(diag.floatingCount||0)+(diag.runtimeErrors?.length||0)===0?'#86efac':'#fca5a5'}">${diag.floatingCount||0} / ${(diag.runtimeErrors||[]).length}</div></div>
+          <div class="metric-box"><div class="k">Dimensions (W×H×D)</div><div class="v" style="font-size:12px;">${(diag.boundingBox?.size||[]).join(' × ')}</div></div>
+        `;
+      } else {
+        mg.innerHTML = '<div class="hint">No render diagnostics available yet.</div>';
+      }
+
+      document.getElementById('conceptJson').textContent = d.concept ? JSON.stringify(d.concept, null, 2) : 'concept.json not generated yet';
+      document.getElementById('detailPlanJson').textContent = d.detailPlan ? JSON.stringify(d.detailPlan, null, 2) : 'Stage 2 detail plan not generated yet';
+
+      // Renders gallery
+      const renders = useS3 ? d.renders.stage3 : d.renders.stage1;
+      const gal = document.getElementById('renderGallery');
+      gal.innerHTML = renders.length === 0
+        ? '<div class="hint">No multi-view renders captured yet.</div>'
+        : renders.map((img) => `
+          <div class="render-item">
+            <img src="${img.url}" onclick="window.open('${img.url}','_blank')" />
+            <div class="cap">${img.name}</div>
+          </div>
+        `).join('');
+    }
+
+    document.getElementById('btnViewS1').onclick = () => { state.selectedStage = 'stage1'; renderSelectedStage(); };
+    document.getElementById('btnViewS3').onclick = () => { state.selectedStage = 'stage3'; renderSelectedStage(); };
+    document.getElementById('btnOpenViewer').onclick = () => {
+      if (!state.selectedDetail) return;
+      const sub = state.selectedStage === 'stage3' && state.selectedDetail.hasStage3 ? 'stage3_detail' : 'stage1_blockout';
+      window.open(`/viewer.html?baseDir=runs/${encodeURIComponent(state.selectedDetail.name)}/${sub}`, '_blank');
+    };
+    document.getElementById('btnExportHtml').onclick = () => {
+      if (!state.selectedDetail) return;
+      window.location.href = `/api/runs/${encodeURIComponent(state.selectedDetail.name)}/export-html?stage=${state.selectedStage}`;
+    };
+    document.getElementById('btnResumeS3').onclick = async () => {
+      if (!state.selectedDetail) return;
+      const res = await fetch('/api/jobs/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: state.selectedDetail.name, prompt: state.selectedDetail.prompt || state.selectedDetail.name, stopAfter: 'stage3' }),
+      }).then((x) => x.json());
+      if (res.ok) toast('Resumed pipeline from Stage 1 to Stage 3 detailing');
+      else toast('Failed to start: ' + res.error);
+    };
+
+    document.getElementById('btnDeleteRun').onclick = async () => {
+      if (!state.selectedRun) return;
+      if (!confirm(`Permanently delete asset "${state.selectedRun}"?`)) return;
+      const res = await fetch(`/api/runs/${encodeURIComponent(state.selectedRun)}`, { method: 'DELETE' }).then((x) => x.json());
+      if (!res.ok) return toast('Delete failed: ' + res.error);
+      toast(`Deleted ${state.selectedRun}`);
+      state.selectedRun = null;
+      state.selectedDetail = null;
+      document.getElementById('assetHeader').style.display = 'none';
+      document.getElementById('pipelineStepper').style.display = 'none';
+      document.getElementById('viewerFrame').style.display = 'none';
+      document.getElementById('emptyViewport').style.display = 'flex';
+      await refreshRuns(false);
+    };
+
+    // Quick 6-domain starter templates
+    const TEMPLATES = [
+      { dom: 'hard_surface_product', name: 'vintage_espresso', title: 'Vintage Espresso Machine', prompt: 'A vintage Italian semi-automatic espresso machine with dual pressure gauges, chrome E61 group head and bakelite-handle portafilter, steam wand and hot water rotary valves, top cup-warmer rail, slatted stainless drip tray grate, and engraved brass brand nameplate' },
+      { dom: 'organic_botanical', name: 'black_pine_bonsai', title: 'Japanese Black Pine Bonsai', prompt: 'A Japanese semi-cascade black pine bonsai in an unglazed rectangular stoneware pot with drainage feet, gently mounded akadama soil and velvet moss, gnarled nebari surface roots, S-curved fissured bark trunk with bleached deadwood jin, and layered cloud pads of true needle clusters' },
+      { dom: 'architecture', name: 'hex_pavilion', title: 'Double-Eave Hex Pavilion', prompt: 'A classical East Asian double-eave hexagonal garden pavilion with a two-tier chamfered bluestone plinth and 3 front stone steps, six vermilion lacquer columns on carved stone plinth bases, five-sided backrest balustrades with open front entry, carved under-eave brackets, and two concave upturned dark-grey cylindrical tile roofs topped with a gilded finial' },
+      { dom: 'furniture_interior', name: 'ming_armchair', title: 'Ming Horseshoe Armchair', prompt: 'A classical Ming dynasty huanghuali hardwood horseshoe-back armchair featuring a sweeping curved crestrail and armrests, gracefully curved goose-neck front posts and side S-braces, an S-curved single-panel splat with subtle relief cloud medallion, woven rattan seat mat inside a mitered molded frame, stepped box stretchers, and brass foot ferrules' },
+      { dom: 'mechanical_vehicle', name: 'vintage_scooter', title: 'Classic Italian Scooter', prompt: 'A 1960s classic Italian motor scooter (Vespa style) with a mint-cream stamped-steel contoured legshield and curved rear cowls, round chrome headlamp and speedometer nacelle, two-tone leather saddle with rear spare wheel mount, chrome handlebars and mirrors, wide whitewall tires on steel rims with front trailing-link suspension, and a center kickstand resting evenly on the ground' },
+      { dom: 'terrain_environment', name: 'zen_courtyard_plot', title: 'Zen Courtyard Site Base', prompt: 'A modular Japanese dry-landscape (karesansui) courtyard site base (~4.0m x 3.6m) with low dressed-stone curbing, raked white gravel ripples, three mossy boulder groupings, a sunken corner stone water basin with moss mound, and explicit flat buildPads reserved for a tea pavilion and stone lantern' },
+    ];
+    document.getElementById('tplGrid').innerHTML = TEMPLATES.map((t, i) => `
+      <button type="button" class="tpl-btn" onclick="applyTemplate(${i})">
+        <span class="t-dom">${t.dom}</span>
+        <span class="t-name">${t.title}</span>
+      </button>
+    `).join('');
+    window.applyTemplate = (i) => {
+      const t = TEMPLATES[i];
+      document.getElementById('newName').value = t.name;
+      document.getElementById('newPrompt').value = t.prompt;
+      toast(`Loaded starter template: ${t.title}`);
+    };
+
+    // --- Create New Asset ---
+    function readFilesAsDataUrls(fileList) {
+      return Promise.all(Array.from(fileList).map((f) => new Promise((resolve) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(fr.result);
+        fr.readAsDataURL(f);
+      })));
+    }
+    function renderRefStrip() {
+      const strip = document.getElementById('newRefStrip');
+      strip.innerHTML = '';
+      state.newRefImages.forEach((url, idx) => {
+        const w = document.createElement('div');
+        w.className = 'ref-thumb-wrap';
+        w.innerHTML = `<img src="${url}" /><button title="Remove">×</button>`;
+        w.querySelector('button').onclick = () => { state.newRefImages.splice(idx, 1); renderRefStrip(); };
+        strip.appendChild(w);
+      });
+    }
+    document.getElementById('newRefInput').onchange = async (e) => {
+      const urls = await readFilesAsDataUrls(e.target.files);
+      state.newRefImages.push(...urls);
+      renderRefStrip();
+      e.target.value = '';
+    };
+    document.getElementById('btnStartNew').onclick = async () => {
+      const prompt = document.getElementById('newPrompt').value.trim();
+      if (!prompt) return toast('Please enter an asset modeling prompt first');
+      const name = document.getElementById('newName').value.trim();
+      const stopAfter = document.getElementById('newStopAfter').value;
+      const refNote = document.getElementById('newRefNote').value.trim();
+      const res = await fetch('/api/jobs/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, prompt, stopAfter, refImages: state.newRefImages, refNote }),
+      }).then((x) => x.json());
+      if (!res.ok) return toast('Failed to start: ' + res.error);
+      document.getElementById('log-output').textContent = '';
+      state.newRefImages = []; renderRefStrip();
+      switchView('studio');
+      toast(`Started modeling job: ${res.job.runName}`);
+      await refreshRuns();
+      selectRun(res.job.runName);
+    };
+
+    // --- Feedback & Built-in Redline Canvas Annotator ---
+    document.getElementById('fbFileInput').onchange = async (e) => {
+      if (!e.target.files?.length) return;
+      const [url] = await readFilesAsDataUrls(e.target.files);
+      setFeedbackImage(url);
+      e.target.value = '';
+    };
+    function setFeedbackImage(url) {
+      state.fbImageDataUrl = url;
+      const wrap = document.getElementById('fbImgPreview');
+      if (url) {
+        document.getElementById('fbImgTag').src = url;
+        wrap.style.display = 'block';
+      } else {
+        wrap.style.display = 'none';
+      }
+    }
+    document.getElementById('btnClearFbImg').onclick = () => setFeedbackImage(null);
+
+    // Canvas redline drawing with undo stack
+    let annotBaseImg = null, annotColor = '#ef4444', isDrawing = false, annotHistory = [];
+    const annotCanvas = document.getElementById('annotCanvas');
+    const actx = annotCanvas.getContext('2d');
+    function openAnnotator(dataUrl) {
+      const img = new Image();
+      img.onload = () => {
+        annotBaseImg = img;
+        annotHistory = [];
+        annotCanvas.width = img.width;
+        annotCanvas.height = img.height;
+        actx.drawImage(img, 0, 0);
+        document.getElementById('annotModal').classList.add('open');
+      };
+      img.src = dataUrl;
+    }
+    function canvasPos(e) {
+      const rect = annotCanvas.getBoundingClientRect();
+      return {
+        x: (e.clientX - rect.left) * (annotCanvas.width / rect.width),
+        y: (e.clientY - rect.top) * (annotCanvas.height / rect.height),
+      };
+    }
+    annotCanvas.onmousedown = (e) => {
+      annotHistory.push(actx.getImageData(0, 0, annotCanvas.width, annotCanvas.height));
+      if (annotHistory.length > 20) annotHistory.shift();
+      isDrawing = true;
+      const p = canvasPos(e);
+      actx.strokeStyle = annotColor;
+      actx.lineWidth = Math.max(5, annotCanvas.width * 0.0055);
+      actx.lineCap = 'round';
+      actx.lineJoin = 'round';
+      actx.beginPath();
+      actx.moveTo(p.x, p.y);
+    };
+    annotCanvas.onmousemove = (e) => {
+      if (!isDrawing) return;
+      const p = canvasPos(e);
+      actx.lineTo(p.x, p.y);
+      actx.stroke();
+    };
+    window.addEventListener('mouseup', () => { isDrawing = false; });
+    document.getElementById('brushRed').onclick = () => { annotColor = '#ef4444'; toast('Switched to red brush'); };
+    document.getElementById('brushGreen').onclick = () => { annotColor = '#22c55e'; toast('Switched to green brush'); };
+    document.getElementById('btnUndoAnnot').onclick = () => {
+      if (annotHistory.length > 0) actx.putImageData(annotHistory.pop(), 0, 0);
+    };
+    document.getElementById('btnResetAnnot').onclick = () => {
+      annotHistory = [];
+      if (annotBaseImg) actx.drawImage(annotBaseImg, 0, 0);
+    };
+    document.getElementById('btnCancelAnnot').onclick = () => document.getElementById('annotModal').classList.remove('open');
+    document.getElementById('btnApplyAnnot').onclick = () => {
+      setFeedbackImage(annotCanvas.toDataURL('image/jpeg', 0.92));
+      document.getElementById('annotModal').classList.remove('open');
+      toast('Annotated screenshot attached — enter your instructions and send');
+    };
+
+    document.getElementById('btnSnapAnnotate').onclick = () => {
+      const frame = document.getElementById('viewerFrame');
+      if (frame.style.display === 'none' || !frame.contentWindow) return toast('Load a 3D model first');
+      frame.contentWindow.postMessage({ type: 'VIDE3D_GRAB_SNAPSHOT' }, '*');
+    };
+    window.addEventListener('message', (ev) => {
+      if (ev.data && ev.data.type === 'VIDE3D_SNAPSHOT_RESULT' && ev.data.dataUrl) {
+        openAnnotator(ev.data.dataUrl);
+      }
+    });
+
+    document.getElementById('btnSubmitFeedback').onclick = async () => {
+      if (!state.selectedRun) return toast('Select an asset from the left sidebar first');
+      const feedback = document.getElementById('fbText').value.trim();
+      if (!feedback) return toast('Please enter revision instructions');
+      const res = await fetch('/api/jobs/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: state.selectedRun, feedback, imageDataUrl: state.fbImageDataUrl }),
+      }).then((x) => x.json());
+      if (!res.ok) return toast('Submit failed: ' + res.error);
+      document.getElementById('log-output').textContent = '';
+      toast('Interactive visual revision dispatched to the agent');
+    };
+
+    // --- SSE Live Logs ---
+    function appendLog(entry) {
+      const out = document.getElementById('log-output');
+      const div = document.createElement('div');
+      if (entry.isErr) div.className = 'log-err';
+      else if (/^===|FINAL_PASS|PASSED|FINISHED/.test(entry.text)) div.className = 'log-hi';
+      div.textContent = entry.text;
+      out.appendChild(div);
+      out.scrollTop = out.scrollHeight;
+    }
+
+    function updateJobUI(job) {
+      state.activeJob = job;
+      const running = Boolean(job && job.status === 'running');
+      document.getElementById('jobBadge').style.display = running ? 'flex' : 'none';
+      document.getElementById('btnStopJob').style.display = running ? 'inline-flex' : 'none';
+      document.getElementById('btnSubmitFeedback').disabled = running;
+      document.getElementById('btnStartNew').disabled = running;
+      if (running) {
+        document.getElementById('jobBadgeText').textContent = `${job.runName} · ${job.stage}`;
+        document.getElementById('logJobStage').textContent = `${job.runName} [${job.stage}]`;
+        document.getElementById('logJobStage').className = 'badge run';
+      } else if (job) {
+        document.getElementById('logJobStage').textContent = `${job.runName} [${job.status}]`;
+        document.getElementById('logJobStage').className = 'badge ' + (job.status === 'completed' ? 'pass' : '');
+      }
+      if (state.selectedDetail) updateStepper(state.selectedDetail);
+    }
+
+    document.getElementById('btnClearLog').onclick = () => { document.getElementById('log-output').textContent = ''; };
+    document.getElementById('btnStopJob').onclick = async () => {
+      await fetch('/api/jobs/stop', { method: 'POST' });
+      toast('Stop signal sent to active job');
+    };
+
+    function connectSSE() {
+      const es = new EventSource('/api/jobs/stream');
+      es.addEventListener('init', (e) => {
+        const data = JSON.parse(e.data);
+        updateJobUI(data.activeJob);
+        if (data.recentLogs?.length) {
+          document.getElementById('log-output').textContent = '';
+          data.recentLogs.forEach(appendLog);
+        }
+      });
+      es.addEventListener('log', (e) => {
+        const data = JSON.parse(e.data);
+        if (state.activeJob) { state.activeJob.stage = data.stage; updateJobUI(state.activeJob); }
+        appendLog(data.entry);
+      });
+      es.addEventListener('job_status', (e) => {
+        const job = JSON.parse(e.data);
+        updateJobUI(job);
+        refreshRuns(true);
+        if (job.status === 'completed' && state.selectedRun === job.runName) {
+          selectRun(job.runName);
+          toast(`Job completed: ${job.runName} (3D viewport refreshed)`);
+        }
+      });
+      es.addEventListener('capture_saved', (e) => {
+        const data = JSON.parse(e.data);
+        refreshRuns(true);
+        if (state.selectedRun && data.baseDir.startsWith(`runs/${state.selectedRun}/`)) {
+          selectRun(state.selectedRun);
+        }
+      });
+    }
+
+    // Boot
+    loadConfigUI();
+    loadDomains();
+    refreshRuns(false);
+    connectSSE();
+  </script>
+</body>
+</html>

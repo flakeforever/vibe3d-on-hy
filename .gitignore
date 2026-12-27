@@ -1,0 +1,11 @@
+# Local runtime config (contains personal endpoints / API keys)
+config.json
+
+# Generated single-asset outputs
+runs/
+
+# Dependencies & OS artifacts
+node_modules/
+.DS_Store
+Thumbs.db
+*.log

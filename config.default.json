@@ -1,0 +1,8 @@
+{
+  "baseUrl": "http://127.0.0.1:8080/v1",
+  "apiKey": "sk-local",
+  "model": "your-multimodal-model-id",
+  "reasoningEffort": "high",
+  "port": 3460,
+  "browserPath": ""
+}
