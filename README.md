@@ -14,7 +14,7 @@
 
 > **Single-Sentence Wish Prompt:** *"A vintage Italian semi-automatic espresso machine"* *(no dimensions, no part list, no technical spec)*
 > **Model Used:** `Hy4.1-flash-EXL3-2.74bpw` (local EXL3 2.74bpw quantized checkpoint)
-> Expanded, modeled, and visually audited end-to-end as clean Three.js code with **zero manual coding** and **zero model fine-tuning**.
+> Expanded, modeled, and visually audited end-to-end as clean Three.js code with **zero manual coding** and **no model post-training**.
 
 <table>
   <tr>
@@ -45,7 +45,7 @@ Modern multimodal reasoning LLMs already possess strong spatial reasoning and co
 - If you give a short, casual prompt, the model tends to take geometric shortcuts (primitive boxes/spheres, blank faces, missing back sides).
 - Trying to compensate by hand-writing massive, ultra-detailed technical prompts still suffers from blind coordinate drift because the model never *sees* its own render.
 
-**Vibe3D on Hy makes "wish-style" 3D modeling actually work — with zero fine-tuning.** Just state what you want in a single casual sentence (no CAD specs, dimensions, or material lists required). Built and calibrated specifically for **Hy4.1 Flash**, the agent autonomously expands your wish into a complete structural blueprint and iterates until it looks right through four lightweight layers:
+**Vibe3D on Hy makes "wish-style" 3D modeling actually work — with no model post-training required.** Just state what you want in a single casual sentence (no CAD specs, dimensions, or material lists required), and whenever you want to polish or adjust the finished result, a casual follow-up prompt or hand-drawn redline screenshot handles targeted refinements effortlessly. Built and calibrated specifically for **Hy4.1 Flash**, the agent autonomously expands your wish into a complete structural blueprint and iterates until it looks right through four lightweight layers:
 
 1. **Staged Engineering Pipeline** — Separates *domain triage*, *macro blockout*, *modular detail planning*, and *high-craft detailing* so global proportions are locked before fine details are added.
 2. **Domain-Classified Skills** — Modular Markdown playbooks that encode domain-specific structural logic, craftsmanship conventions, and quantitative acceptance rubrics.
