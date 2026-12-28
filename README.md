@@ -14,7 +14,7 @@
 
 > **Single-Sentence Wish Prompt:** *"A classic 19th-century steam locomotive engine with slatted cowcatcher, spoked driving wheels and side connecting rods, horizontal boiler with smokestack and brass domes, front headlamp, and open-windowed cab"* *(no dimensions, no coordinates, no Three.js instructions)*
 > **Model Used:** `Hy4.1-flash-EXL3-2.74bpw` (local EXL3 2.74bpw quantized checkpoint)
-> Modeled end-to-end inside the Vibe3D WebUI (followed by 2 casual natural-language visual revisions to refine wheel axle spacing & curved-boiler dome seating) — **zero manual coding** and **no model post-training**.
+> Modeled end-to-end inside the Vibe3D WebUI (followed by a few casual natural-language visual revisions to refine wheel spacing, rail track gauge alignment & curved-hull seating) — **zero manual coding** and **no model post-training**.
 
 <table>
   <tr>
@@ -33,7 +33,7 @@
 
 <p align="center">
   <sub>
-    <b>Verified Diagnostics:</b> 2,155 meshes · 533,664 triangles · 49 procedural PBR & canvas textures · 0 floating parts · 0 runtime errors · Ground offset: 0.000
+    <b>Verified Diagnostics:</b> 2,222 meshes · 553,548 triangles · 49 procedural PBR & canvas textures · 0 floating parts · 0 runtime errors · Ground offset: 0.000
   </sub>
 </p>
 
