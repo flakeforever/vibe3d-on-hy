@@ -1,8 +1,9 @@
 # Local runtime config (contains personal endpoints / API keys)
 config.json
 
-# Generated single-asset outputs
+# Generated single-asset outputs & temporary headless browser profile
 runs/
+.tmp_browser_profile/
 
 # Dependencies & OS artifacts
 node_modules/
