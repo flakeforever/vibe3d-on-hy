@@ -12,9 +12,9 @@
 
 ## Showcase — Autonomous Single-Asset Modeling
 
-> **Single-Sentence Wish Prompt:** *"A vintage Italian semi-automatic espresso machine"* *(no dimensions, no part list, no technical spec)*
+> **Single-Sentence Wish Prompt:** *"A classic 19th-century steam locomotive engine with slatted cowcatcher, spoked driving wheels and side connecting rods, horizontal boiler with smokestack and brass domes, front headlamp, and open-windowed cab"* *(no dimensions, no coordinates, no Three.js instructions)*
 > **Model Used:** `Hy4.1-flash-EXL3-2.74bpw` (local EXL3 2.74bpw quantized checkpoint)
-> Expanded, modeled, and visually audited end-to-end as clean Three.js code with **zero manual coding** and **no model post-training**.
+> Modeled end-to-end inside the Vibe3D WebUI (followed by 2 casual natural-language visual revisions to refine wheel axle spacing & curved-boiler dome seating) — **zero manual coding** and **no model post-training**.
 
 <table>
   <tr>
@@ -22,18 +22,18 @@
     <th width="50%">Stage 3 — Final Modular Detail Build</th>
   </tr>
   <tr>
-    <td><img src="docs/images/espresso_stage1.png" alt="Espresso Machine Stage 1 Macro Blockout" /></td>
-    <td><img src="docs/images/espresso_stage3_hero.png" alt="Espresso Machine Stage 3 Final Detail" /></td>
+    <td><img src="docs/images/train_stage1.png" alt="Steam Locomotive Stage 1 Macro Blockout" /></td>
+    <td><img src="docs/images/train_stage3_hero.png" alt="Steam Locomotive Stage 3 Final Detail" /></td>
   </tr>
 </table>
 
 <p align="center">
-  <img src="docs/images/espresso_stage3_multiview.png" alt="Espresso Machine 4-View Shaded Inspection" width="100%" />
+  <img src="docs/images/train_stage3_multiview.png" alt="Steam Locomotive 4-View Shaded Inspection" width="100%" />
 </p>
 
 <p align="center">
   <sub>
-    <b>Verified Diagnostics:</b> 460 meshes · 167,894 triangles · 22 procedural PBR & canvas textures · 0 floating parts · 0 runtime errors · Ground offset: 0.000
+    <b>Verified Diagnostics:</b> 2,155 meshes · 533,664 triangles · 49 procedural PBR & canvas textures · 0 floating parts · 0 runtime errors · Ground offset: 0.000
   </sub>
 </p>
 
