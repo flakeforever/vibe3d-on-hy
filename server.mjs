@@ -236,6 +236,7 @@ function getRunDetail(runName) {
   const detailPlan = readJsonSafe(path.join(runDir, 'detail_plan.json'));
   const diagS1 = readJsonSafe(path.join(runDir, 'stage1_blockout', 'diagnostics.json'));
   const diagS3 = readJsonSafe(path.join(runDir, 'stage3_detail', 'diagnostics.json'));
+  const tokenUsage = readJsonSafe(path.join(runDir, 'token_usage.json'));
 
   const listRenders = (sub) => {
     const rDir = path.join(runDir, sub, 'renders');
@@ -258,6 +259,7 @@ function getRunDetail(runName) {
     stage3Eval: s3?.stage3Eval || null,
     lastFeedback: fb || null,
     diagnostics: { stage1: diagS1, stage3: diagS3 },
+    tokenUsage,
     renders: { stage1: listRenders('stage1_blockout'), stage3: listRenders('stage3_detail') },
   };
 }
@@ -386,6 +388,7 @@ const server = http.createServer(async (req, res) => {
       const stopAfter = ['stage0', 'stage1', 'stage2', 'stage3'].includes(body.stopAfter) ? body.stopAfter : 'stage3';
       const cliArgs = ['--name', runName, '--prompt', prompt, '--stop-after', stopAfter];
       if (body.force) cliArgs.push('--force');
+      if (body.useCritic) cliArgs.push('--use-critic');
       if (Array.isArray(body.refImages) && body.refImages.length > 0) {
         const upDir = path.join(PROJECT_ROOT, 'runs', runName, 'uploads');
         for (const dataUrl of body.refImages) {
@@ -404,6 +407,7 @@ const server = http.createServer(async (req, res) => {
       const feedback = String(body.feedback || '').trim();
       if (!runName || !feedback) return sendJson(res, 400, { error: 'name and feedback are required' });
       const cliArgs = ['--name', runName, '--feedback', feedback];
+      if (body.useCritic) cliArgs.push('--use-critic');
       if (body.imageDataUrl) {
         const upDir = path.join(PROJECT_ROOT, 'runs', runName, 'uploads');
         const saved = saveDataUrlImage(body.imageDataUrl, upDir, 'redline');
@@ -487,6 +491,7 @@ const cfg = loadConfig();
 server.listen(cfg.port, '127.0.0.1', () => {
   console.log(`\n=============================================================`);
   console.log(`  Vibe3D on Hy WebUI running at http://127.0.0.1:${cfg.port}`);
-  console.log(`  API Target: ${cfg.baseUrl} (${cfg.model})`);
+  console.log(`  Builder API:   ${cfg.baseUrl} (${cfg.model})`);
+  console.log(`  Vision Critic: ${cfg.criticBaseUrl && cfg.criticModel ? `${cfg.criticBaseUrl} (${cfg.criticModel})` : 'disabled (single-model mode)'}`);
   console.log(`=============================================================\n`);
 });

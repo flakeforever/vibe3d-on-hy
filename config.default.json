@@ -4,5 +4,9 @@
   "model": "your-multimodal-model-id",
   "reasoningEffort": "high",
   "port": 3460,
-  "browserPath": ""
+  "browserPath": "",
+  "criticBaseUrl": "",
+  "criticApiKey": "",
+  "criticModel": "",
+  "criticReasoningEffort": "omit"
 }

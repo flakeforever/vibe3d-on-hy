@@ -110,7 +110,9 @@ One-Click Standalone HTML Export ──► Portable, self-contained .html 3D sho
 
 ## Key Features
 
-- **Wish-Style Prompting & Casual Revisions** — Start with a single natural sentence (no sprawling engineering prompts needed) and refine finished models with casual feedback or a quick hand-drawn red circle on any 3D angle.
+- **Wish-Style Prompting & Casual Revisions** — Start with a single natural sentence (no sprawling engineering prompts needed) and refine Stage 1 blockouts or Stage 3 models with casual feedback or a quick hand-drawn red circle on any 3D angle.
+- **Optional External Vision Critic & Token Ledger** — Keep 99%+ of heavy code generation on your local Hy4.1 Flash while optionally enabling an external vision API (per-job checkbox in WebUI or `--use-critic` in CLI) to audit Stage 1, Stage 3, and revision renders (~0.5% token share, zero code sent). Full Builder vs. Critic token usage is logged to `token_usage.json` and displayed live in the WebUI.
+- **Automated Solid-Shell Geometry QA** — Programmatic headless checks catch floating parts, NaN geometry, grounding drift, negative-scale mirroring, and inverted/inside-out triangle winding (`invertedWindingCount`), backed by outward-guaranteed CAD builders (`kit.sweptProfile`, `kit.loftMesh`, `kit.ensureOutwardWinding`).
 - **Zero External npm Dependencies** — Built purely on Node.js (`>= 18`) standard libraries + Three.js ES modules.
 - **Full-Featured Dark WebUI** — Live 4-stage pipeline stepper, real-time SSE reasoning/build log stream, embedded interactive Three.js viewport (`Stage 1 / Stage 3` switcher, `Shaded / Clay / Wireframe`), and multi-view render gallery.
 - **Built-in Redline Screenshot Annotator** — Capture any angle from the 3D viewport, circle or point to issues with red/green brushes (with Undo), and let the model patch the exact source modules.
@@ -144,7 +146,7 @@ Open **`http://127.0.0.1:3460`** in your browser:
 ## CLI Usage (Optional)
 
 ```bash
-# Run full Stage 0 -> Stage 3 single-asset pipeline
+# Run full Stage 0 -> Stage 3 single-asset pipeline (add --use-critic for External Vision Critic QA)
 node core/run_subagent.mjs \
   --name espresso_01 \
   --prompt "A vintage Italian semi-automatic espresso machine with dual pressure gauges and E61 group head" \
@@ -157,7 +159,7 @@ node core/run_subagent.mjs \
   --ref-image "./style_ref.png" \
   --stop-after stage3
 
-# Interactive visual revision with an annotated screenshot
+# Interactive visual revision (works on both Stage 1 blockouts and Stage 3 models)
 node core/run_subagent.mjs \
   --name espresso_01 \
   --feedback "Rotate the right pressure gauge dial markings upright." \
@@ -165,7 +167,7 @@ node core/run_subagent.mjs \
 ```
 
 ### Environment Variable Overrides
-`VIBE3D_BASE_URL` · `VIBE3D_API_KEY` · `VIBE3D_MODEL` · `VIBE3D_REASONING_EFFORT` · `VIBE3D_BROWSER_PATH` · `PORT`
+`VIBE3D_BASE_URL` · `VIBE3D_API_KEY` · `VIBE3D_MODEL` · `VIBE3D_REASONING_EFFORT` · `VIBE3D_BROWSER_PATH` · `VIBE3D_CRITIC_BASE_URL` · `VIBE3D_CRITIC_API_KEY` · `VIBE3D_CRITIC_MODEL` · `VIBE3D_CRITIC_REASONING_EFFORT` · `PORT`
 
 ---
 

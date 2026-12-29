@@ -2,7 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { callAgentTurn, callCodeTurn, extractJsCode, imageFileToPart } from './llm_client.mjs';
+import {
+  callAgentTurn,
+  callCodeTurn,
+  callCriticReview,
+  extractJsCode,
+  imageFileToPart,
+  initTokenLedger,
+  setTokenStage,
+  getTokenLedger,
+} from './llm_client.mjs';
 import { loadConfig } from './config_store.mjs';
 import { DOMAIN_TAXONOMY, DOMAIN_IDS } from './domains.mjs';
 import { renderModelViews } from './renderer_tool.mjs';
@@ -203,6 +212,7 @@ async function runStage0(runName, prompt, force = false, refOpts = {}) {
   const runDir = path.join(WORKSPACE_ROOT, 'runs', runName);
   fs.mkdirSync(runDir, { recursive: true });
   const statePath = path.join(runDir, 'stage0_state.json');
+  setTokenStage('STAGE_0');
 
   if (!force && fs.existsSync(statePath)) {
     const existing = JSON.parse(fs.readFileSync(statePath, 'utf8'));
@@ -469,7 +479,7 @@ export function createModel(THREE) {
   fs.writeFileSync(path.join(stageDir, 'model.js'), code, 'utf8');
 }
 
-async function runStage1(runName, s0State, force = false, refOpts = {}) {
+async function runStage1(runName, s0State, force = false, refOpts = {}, useCritic = false) {
   const runDir = path.join(WORKSPACE_ROOT, 'runs', runName);
   const stageDir = path.join(runDir, 'stage1_blockout');
   fs.mkdirSync(stageDir, { recursive: true });
@@ -491,8 +501,10 @@ async function runStage1(runName, s0State, force = false, refOpts = {}) {
     }
   }
 
+  setTokenStage('STAGE_2');
   const domainId = s0State.domainSelection.primaryDomain;
   const stage1Skill = fs.readFileSync(path.join(WORKSPACE_ROOT, 'skills', 'stage1_blockout_skill.md'), 'utf8');
+  setTokenStage('FEEDBACK');
   const cadKitDoc = fs.readFileSync(path.join(WORKSPACE_ROOT, 'skills', 'cad_kit_api.md'), 'utf8');
   const domainCriteriaPath = path.join(WORKSPACE_ROOT, 'skills', 'domains', domainId, 'stage1_blockout_criteria.md');
   const domainCriteria = fs.readFileSync(domainCriteriaPath, 'utf8');
@@ -509,6 +521,7 @@ async function runStage1(runName, s0State, force = false, refOpts = {}) {
     cadKitDoc,
   ].join('\n');
 
+  setTokenStage('STAGE_1');
   const state = {
     runName,
     domainId,
@@ -520,6 +533,8 @@ async function runStage1(runName, s0State, force = false, refOpts = {}) {
     lastDiagnostics: null,
     lastRenderImages: null,
     stage1Eval: null,
+    criticRejects: 0,
+    criticReviews: [],
     trace: [],
   };
 
@@ -806,6 +821,7 @@ async function runStage1(runName, s0State, force = false, refOpts = {}) {
         } else {
           if ((d.runtimeErrors || []).length > 0) blockedBy.push(`Runtime errors present: ${d.runtimeErrors.join('; ')}`);
           if ((d.nanMeshes || []).length > 0) blockedBy.push(`NaN meshes present: ${d.nanMeshes.map((m) => m.name).join(', ')}`);
+          if ((d.invertedWindingCount || 0) > 0) blockedBy.push(`Inside-out / inverted-winding solid meshes (${d.invertedWindingCount}) — call kit.ensureOutwardWinding(geo), use kit.sweptProfile/loftMesh, or avoid negative scale mirroring: ${JSON.stringify(d.invertedWindingMeshes?.slice(0, 6))}`);
           if ((d.floatingCount || 0) > 0) blockedBy.push(`Floating meshes detected (${d.floatingCount}): ${JSON.stringify(d.floatingMeshes?.slice(0, 5))}`);
           if (!d.anchorsSummary || Object.keys(d.anchorsSummary).length === 0) blockedBy.push('blockout.js must export a non-empty `anchors` object');
           if (Math.abs(Number(d.groundOffsetY || 0)) > 0.02) blockedBy.push(`Ground offset too large (groundOffsetY=${d.groundOffsetY}); base must rest cleanly on y=0`);
@@ -819,15 +835,57 @@ async function runStage1(runName, s0State, force = false, refOpts = {}) {
           toolResult = { ok: false, blockedBy };
           console.log('     Advance BLOCKED:', blockedBy.join(' | '));
         } else {
-          state.stage1Eval = {
-            scores: fnArgs.scores,
-            passed: true,
-            notes: fnArgs.selfCheckNotes,
-          };
-          state.stage = 'DETAIL_PLAN';
-          advanced = true;
-          toolResult = { ok: true, newStage: 'DETAIL_PLAN' };
-          console.log('     Stage 1 PASSED! Scores:', JSON.stringify(fnArgs.scores));
+          // Optional External Vision Critic Gate (only when --use-critic is enabled for this job)
+          let criticBlocked = false;
+          if (useCritic && state.criticRejects < 2) {
+            try {
+              const criticImgs = ['hero_closeup', 'shaded_grid', 'detail_grid']
+                .map((k) => state.lastRenderImages?.[k])
+                .filter((p) => p && fs.existsSync(p));
+              const criticRes = await callCriticReview({
+                stage: 'STAGE_1',
+                domainId,
+                objectName: s0State.concept.objectName,
+                prompt: s0State.prompt,
+                criteriaText: domainCriteria,
+                diagnostics: state.lastDiagnostics,
+                imagePaths: criticImgs,
+              });
+              if (criticRes.enabled) {
+                state.criticReviews.push(criticRes);
+                const cIn = criticRes.usage?.prompt_tokens ?? 0;
+                const cOut = criticRes.usage?.completion_tokens ?? 0;
+                console.log(`     [EXTERNAL CRITIC STAGE_1] model=${criticRes.model} pass=${criticRes.pass} score=${criticRes.score}/10 (${criticRes.elapsedSec}s) tokens=${cIn + cOut} (in=${cIn} out=${cOut})`);
+                if (criticRes.notes) console.log(`       Notes: ${criticRes.notes}`);
+                if (!criticRes.pass && criticRes.defects.length > 0) {
+                  state.criticRejects++;
+                  criticBlocked = true;
+                  toolResult = {
+                    ok: false,
+                    blockedBy: [
+                      `EXTERNAL VISION CRITIC (${criticRes.model}) REJECTED Stage 1 (score ${criticRes.score}/10). Fix ALL visual defects below in blockout.js, re-render, and advance again:`,
+                      ...criticRes.defects,
+                    ],
+                  };
+                  console.log('       Defects:', criticRes.defects.join(' | '));
+                }
+              }
+            } catch (err) {
+              console.log(`     [EXTERNAL CRITIC WARN] ${err.message} (proceeding with local audit)`);
+            }
+          }
+          if (!criticBlocked) {
+            state.stage1Eval = {
+              scores: fnArgs.scores,
+              passed: true,
+              notes: fnArgs.selfCheckNotes,
+              externalCritic: state.criticReviews[state.criticReviews.length - 1] || null,
+            };
+            state.stage = 'DETAIL_PLAN';
+            advanced = true;
+            toolResult = { ok: true, newStage: 'DETAIL_PLAN' };
+            console.log('     Stage 1 PASSED! Scores:', JSON.stringify(fnArgs.scores));
+          }
         }
       } else {
         toolResult = { ok: false, error: `Unknown tool: ${fnName}` };
@@ -966,6 +1024,7 @@ async function runStage2(runName, s0State, s1State, force = false, refOpts = {})
     }
   }
 
+  setTokenStage('STAGE_2');
   const domainId = s0State.domainSelection.primaryDomain;
   const stage2Skill = fs.readFileSync(path.join(WORKSPACE_ROOT, 'skills', 'stage2_detail_plan_skill.md'), 'utf8');
   const domainStage3Criteria = loadDomainStage3Criteria(domainId);
@@ -1273,7 +1332,7 @@ ${calls}
   fs.writeFileSync(path.join(stageDir, 'model.js'), code, 'utf8');
 }
 
-async function runStage3(runName, s0State, s1State, s2State, force = false, refOpts = {}) {
+async function runStage3(runName, s0State, s1State, s2State, force = false, refOpts = {}, useCritic = false) {
   const runDir = path.join(WORKSPACE_ROOT, 'runs', runName);
   const stageDir = path.join(runDir, 'stage3_detail');
   fs.mkdirSync(stageDir, { recursive: true });
@@ -1294,6 +1353,7 @@ async function runStage3(runName, s0State, s1State, s2State, force = false, refO
     }
   }
 
+  setTokenStage('STAGE_2');
   const domainId = s0State.domainSelection.primaryDomain;
   const moduleSpecs = s2State.detailPlan.modules;
   const moduleIds = moduleSpecs.map((m) => m.id);
@@ -1302,11 +1362,13 @@ async function runStage3(runName, s0State, s1State, s2State, force = false, refO
 
   const stage3Skill = fs.readFileSync(path.join(WORKSPACE_ROOT, 'skills', 'stage3_detail_build_skill.md'), 'utf8');
   const domainCriteria = loadDomainStage3Criteria(domainId);
+  setTokenStage('FEEDBACK');
   const cadKitDoc = fs.readFileSync(path.join(WORKSPACE_ROOT, 'skills', 'cad_kit_api.md'), 'utf8');
 
   const systemPrompt = [stage3Skill, '', '---', '', domainCriteria, '', '---', '', cadKitDoc].join('\n');
   const tools = makeStage3Tools(moduleIds);
 
+  setTokenStage('STAGE_3');
   const state = {
     runName,
     domainId,
@@ -1320,6 +1382,8 @@ async function runStage3(runName, s0State, s1State, s2State, force = false, refO
     lastDiagnostics: null,
     lastRenderImages: null,
     stage3Eval: null,
+    criticRejects: 0,
+    criticReviews: [],
     trace: [],
   };
 
@@ -1588,6 +1652,8 @@ async function runStage3(runName, s0State, s1State, s2State, force = false, refO
                 boundingBox: d.boundingBox,
                 groundOffsetY: d.groundOffsetY,
                 nanMeshes: d.nanMeshes,
+                invertedWindingCount: d.invertedWindingCount || 0,
+                invertedWindingMeshes: (d.invertedWindingMeshes || []).slice(0, 8),
                 floatingCount: d.floatingCount,
                 floatingMeshes: (d.floatingMeshes || []).slice(0, 10),
                 runtimeErrors: d.runtimeErrors,
@@ -1628,6 +1694,7 @@ async function runStage3(runName, s0State, s1State, s2State, force = false, refO
         else {
           if ((d.runtimeErrors || []).length > 0) blockedBy.push(`Runtime errors: ${d.runtimeErrors.join('; ')}`);
           if ((d.nanMeshes || []).length > 0) blockedBy.push(`NaN meshes: ${d.nanMeshes.map((m) => m.name).join(', ')}`);
+          if ((d.invertedWindingCount || 0) > 0) blockedBy.push(`Inside-out / inverted-winding solid meshes (${d.invertedWindingCount}) — call kit.ensureOutwardWinding(geo) or use kit.sweptProfile/loftMesh: ${JSON.stringify(d.invertedWindingMeshes?.slice(0, 6))}`);
           if ((d.floatingCount || 0) > 0) blockedBy.push(`Floating meshes (${d.floatingCount}): ${JSON.stringify(d.floatingMeshes?.slice(0, 5))}`);
           if (Math.abs(Number(d.groundOffsetY || 0)) > 0.02) blockedBy.push(`Ground offset too large (${d.groundOffsetY})`);
           if ((d.texturedMaterials || 0) < 2) blockedBy.push(`Too few procedural texturedMaterials (${d.texturedMaterials || 0} < 2); add crisp CanvasTexture dials/markings/surfaces!`);
@@ -1646,11 +1713,57 @@ async function runStage3(runName, s0State, s1State, s2State, force = false, refO
           toolResult = { ok: false, blockedBy };
           console.log('     Advance BLOCKED:', blockedBy.join(' | '));
         } else {
-          state.stage3Eval = { scores: fnArgs.scores, passed: true, notes: fnArgs.selfCheckNotes };
-          state.stage = 'FINAL_PASS';
-          advanced = true;
-          toolResult = { ok: true, newStage: 'FINAL_PASS' };
-          console.log('     Stage 3 FINAL_PASS! Scores:', JSON.stringify(fnArgs.scores));
+          // Optional External Vision Critic Gate (only when --use-critic is enabled for this job)
+          let criticBlocked = false;
+          if (useCritic && state.criticRejects < 2) {
+            try {
+              const criticImgs = ['hero_closeup', 'shaded_grid', 'detail_grid']
+                .map((k) => state.lastRenderImages?.[k])
+                .filter((p) => p && fs.existsSync(p));
+              const criticRes = await callCriticReview({
+                stage: 'STAGE_3',
+                domainId,
+                objectName: s0State.concept.objectName,
+                prompt: s0State.prompt,
+                criteriaText: domainCriteria,
+                diagnostics: state.lastDiagnostics,
+                imagePaths: criticImgs,
+              });
+              if (criticRes.enabled) {
+                state.criticReviews.push(criticRes);
+                const cIn = criticRes.usage?.prompt_tokens ?? 0;
+                const cOut = criticRes.usage?.completion_tokens ?? 0;
+                console.log(`     [EXTERNAL CRITIC STAGE_3] model=${criticRes.model} pass=${criticRes.pass} score=${criticRes.score}/10 (${criticRes.elapsedSec}s) tokens=${cIn + cOut} (in=${cIn} out=${cOut})`);
+                if (criticRes.notes) console.log(`       Notes: ${criticRes.notes}`);
+                if (!criticRes.pass && criticRes.defects.length > 0) {
+                  state.criticRejects++;
+                  criticBlocked = true;
+                  toolResult = {
+                    ok: false,
+                    blockedBy: [
+                      `EXTERNAL VISION CRITIC (${criticRes.model}) REJECTED Stage 3 (score ${criticRes.score}/10). Patch the affected detail module(s), re-render, and advance again:`,
+                      ...criticRes.defects,
+                    ],
+                  };
+                  console.log('       Defects:', criticRes.defects.join(' | '));
+                }
+              }
+            } catch (err) {
+              console.log(`     [EXTERNAL CRITIC WARN] ${err.message} (proceeding with local audit)`);
+            }
+          }
+          if (!criticBlocked) {
+            state.stage3Eval = {
+              scores: fnArgs.scores,
+              passed: true,
+              notes: fnArgs.selfCheckNotes,
+              externalCritic: state.criticReviews[state.criticReviews.length - 1] || null,
+            };
+            state.stage = 'FINAL_PASS';
+            advanced = true;
+            toolResult = { ok: true, newStage: 'FINAL_PASS' };
+            console.log('     Stage 3 FINAL_PASS! Scores:', JSON.stringify(fnArgs.scores));
+          }
         }
       } else {
         toolResult = { ok: false, error: `Unknown tool: ${fnName}` };
@@ -1696,23 +1809,28 @@ async function runStage3(runName, s0State, s1State, s2State, force = false, refO
 // STAGE 4 / INTERACTIVE VISUAL FEEDBACK REVISION (--feedback "...")
 // =============================================================================
 
-async function runFeedbackRevision(runName, feedbackText, annotatedImagePath = null) {
+async function runFeedbackRevision(runName, feedbackText, annotatedImagePath = null, useCritic = false) {
   const runDir = path.join(WORKSPACE_ROOT, 'runs', runName);
   const stage3Dir = path.join(runDir, 'stage3_detail');
-  const stage1Blockout = path.join(runDir, 'stage1_blockout', 'blockout.js');
-  const relBaseDir = `runs/${runName}/stage3_detail`;
+  const stage1Dir = path.join(runDir, 'stage1_blockout');
+  const stage1Blockout = path.join(stage1Dir, 'blockout.js');
 
-  if (!fs.existsSync(stage3Dir) || !fs.existsSync(stage1Blockout)) {
-    throw new Error(`Cannot run --feedback on "${runName}": missing stage3_detail or stage1_blockout/blockout.js`);
+  if (!fs.existsSync(stage1Blockout)) {
+    throw new Error(`Cannot run --feedback on "${runName}": missing stage1_blockout/blockout.js`);
   }
 
-  const detailFiles = fs.readdirSync(stage3Dir)
-    .filter((f) => /^detail_[a-z0-9_]+\.js$/.test(f))
-    .sort();
+  const hasStage3 = fs.existsSync(path.join(stage3Dir, 'model.js'));
+  const activeStageDir = hasStage3 ? stage3Dir : stage1Dir;
+  const relBaseDir = hasStage3 ? `runs/${runName}/stage3_detail` : `runs/${runName}/stage1_blockout`;
+
+  const detailFiles = hasStage3 && fs.existsSync(stage3Dir)
+    ? fs.readdirSync(stage3Dir).filter((f) => /^detail_[a-z0-9_]+\.js$/.test(f)).sort()
+    : [];
   const detailIds = detailFiles.map((f) => f.replace(/^detail_/, '').replace(/\.js$/, ''));
   const allModuleIds = ['blockout', ...detailIds];
   const resolveModPath = (mid) => (mid === 'blockout' ? stage1Blockout : path.join(stage3Dir, `detail_${mid}.js`));
 
+  setTokenStage('FEEDBACK');
   const cadKitDoc = fs.readFileSync(path.join(WORKSPACE_ROOT, 'skills', 'cad_kit_api.md'), 'utf8');
   const systemPrompt = [
     '# Interactive Visual Revision Mode (Universal)',
@@ -1811,7 +1929,7 @@ async function runFeedbackRevision(runName, feedbackText, annotatedImagePath = n
   if (annotatedImagePath && fs.existsSync(annotatedImagePath)) {
     initParts.push(imageFileToPart(annotatedImagePath));
   }
-  const rDir = path.join(stage3Dir, 'renders');
+  const rDir = path.join(activeStageDir, 'renders');
   for (const imgName of ['hero_closeup.png', 'shaded_grid.png', 'detail_grid.png']) {
     const p = path.join(rDir, imgName);
     if (fs.existsSync(p)) initParts.push(imageFileToPart(p));
@@ -1842,6 +1960,9 @@ async function runFeedbackRevision(runName, feedbackText, annotatedImagePath = n
     rendersCount: 0,
     renderedSinceLastEdit: false,
     lastDiagnostics: null,
+    lastRenderImages: null,
+    criticRejects: 0,
+    criticReviews: [],
     finished: false,
     result: null,
     trace: [],
@@ -1953,6 +2074,7 @@ async function runFeedbackRevision(runName, feedbackText, annotatedImagePath = n
           const renderOut = await renderModelViews({ baseDir: relBaseDir, customCamera: customCam });
           state.renderedSinceLastEdit = true;
           state.lastDiagnostics = renderOut.diagnostics;
+          state.lastRenderImages = { ...(state.lastRenderImages || {}), ...(renderOut.images || {}) };
           const d = renderOut.diagnostics || {};
           toolResult = {
             ok: renderOut.ok,
@@ -1963,6 +2085,8 @@ async function runFeedbackRevision(runName, feedbackText, annotatedImagePath = n
               texturedMaterials: d.texturedMaterials,
               groundOffsetY: d.groundOffsetY,
               nanCount: (d.nanMeshes || []).length,
+              invertedWindingCount: d.invertedWindingCount || 0,
+              invertedWindingMeshes: (d.invertedWindingMeshes || []).slice(0, 8),
               floatingCount: d.floatingCount,
               floatingMeshes: (d.floatingMeshes || []).slice(0, 8),
               runtimeErrors: d.runtimeErrors,
@@ -1998,17 +2122,71 @@ async function runFeedbackRevision(runName, feedbackText, annotatedImagePath = n
         else {
           if ((d.runtimeErrors || []).length > 0) blockedBy.push(`Runtime errors: ${d.runtimeErrors.join('; ')}`);
           if ((d.nanMeshes || []).length > 0) blockedBy.push('NaN meshes present');
+          if ((d.invertedWindingCount || 0) > 0) blockedBy.push(`Inside-out / inverted-winding solid meshes (${d.invertedWindingCount}): ${JSON.stringify(d.invertedWindingMeshes?.slice(0, 5))}`);
           if ((d.floatingCount || 0) > 0) blockedBy.push(`Floating meshes (${d.floatingCount})`);
         }
         if (blockedBy.length > 0) {
           toolResult = { ok: false, blockedBy };
           console.log('     Finish BLOCKED:', blockedBy.join(' | '));
         } else {
-          state.finished = true;
-          state.result = { resolvedItems: fnArgs.resolvedItems, verificationNotes: fnArgs.verificationNotes };
-          done = true;
-          toolResult = { ok: true, finished: true };
-          console.log('     Feedback Revision FINISHED!');
+          let criticBlocked = false;
+          if (useCritic && state.criticRejects < 2) {
+            try {
+              const s0Path = path.join(runDir, 'stage0_state.json');
+              const s0Meta = fs.existsSync(s0Path) ? JSON.parse(fs.readFileSync(s0Path, 'utf8')) : null;
+              const origPrompt = s0Meta?.prompt || '';
+              const domainId = s0Meta?.domainSelection?.primaryDomain || 'general';
+              const objectName = s0Meta?.concept?.objectName || runName;
+              const hasAnnot = Boolean(annotatedImagePath && fs.existsSync(annotatedImagePath));
+              const postImgs = ['hero_closeup', 'shaded_grid', 'detail_grid']
+                .map((k) => state.lastRenderImages?.[k] || path.join(activeStageDir, 'renders', `${k}.png`))
+                .filter((p) => p && fs.existsSync(p));
+              const criticImgs = hasAnnot ? [annotatedImagePath, ...postImgs] : postImgs;
+              const criticRes = await callCriticReview({
+                stage: 'FEEDBACK',
+                domainId,
+                objectName,
+                prompt: origPrompt,
+                revisionPrompt: feedbackText,
+                hasAnnotatedRef: hasAnnot,
+                criteriaText: 'Confirm every item in the User Revision Request is cleanly resolved in the AFTER renders with zero clipping, zero floating parts, and zero visual regressions.',
+                diagnostics: state.lastDiagnostics,
+                imagePaths: criticImgs,
+              });
+              if (criticRes.enabled) {
+                state.criticReviews.push(criticRes);
+                const cIn = criticRes.usage?.prompt_tokens ?? 0;
+                const cOut = criticRes.usage?.completion_tokens ?? 0;
+                console.log(`     [EXTERNAL CRITIC FEEDBACK] model=${criticRes.model} pass=${criticRes.pass} score=${criticRes.score}/10 (${criticRes.elapsedSec}s) tokens=${cIn + cOut} (in=${cIn} out=${cOut})`);
+                if (criticRes.notes) console.log(`       Notes: ${criticRes.notes}`);
+                if (!criticRes.pass && criticRes.defects.length > 0) {
+                  state.criticRejects++;
+                  criticBlocked = true;
+                  toolResult = {
+                    ok: false,
+                    blockedBy: [
+                      `EXTERNAL VISION CRITIC (${criticRes.model}) REJECTED revision (score ${criticRes.score}/10). Patch remaining issues, re-render, and call finish_revision again:`,
+                      ...criticRes.defects,
+                    ],
+                  };
+                  console.log('       Defects:', criticRes.defects.join(' | '));
+                }
+              }
+            } catch (err) {
+              console.log(`     [EXTERNAL CRITIC WARN] ${err.message} (proceeding with local finish)`);
+            }
+          }
+          if (!criticBlocked) {
+            state.finished = true;
+            state.result = {
+              resolvedItems: fnArgs.resolvedItems,
+              verificationNotes: fnArgs.verificationNotes,
+              externalCritic: state.criticReviews[state.criticReviews.length - 1] || null,
+            };
+            done = true;
+            toolResult = { ok: true, finished: true };
+            console.log('     Feedback Revision FINISHED!');
+          }
         }
       } else {
         toolResult = { ok: false, error: `Unknown tool: ${fnName}` };
@@ -2048,6 +2226,7 @@ const runName = args.name || 'cam_subagent';
 const prompt = args.prompt || 'A vintage mechanical rangefinder film camera (classic Leica M3 style)';
 const stopAfter = args['stop-after'] || 'stage1';
 const force = Boolean(args.force);
+const useCritic = Boolean(args['use-critic']);
 const feedback = args.feedback || null;
 const feedbackImage = args.image || null;
 const refOpts = {
@@ -2055,22 +2234,45 @@ const refOpts = {
   refNote: typeof args['ref-note'] === 'string' ? args['ref-note'] : '',
 };
 
+initTokenLedger(path.join(WORKSPACE_ROOT, 'runs', runName));
+
+function printTokenSummary() {
+  const tu = getTokenLedger();
+  if (!tu) return;
+  const bTot = tu.builder?.totalTokens || 0;
+  const cTot = tu.critic?.totalTokens || 0;
+  const grand = bTot + cTot;
+  const criticPct = grand > 0 ? ((cTot / grand) * 100).toFixed(2) : '0.00';
+  console.log('\n=== [TOKEN USAGE SUMMARY] ===');
+  console.log(JSON.stringify({
+    builderModel: tu.builderModel,
+    builder: tu.builder,
+    criticModel: tu.criticModel,
+    critic: tu.critic,
+    criticShareOfTotalTokens: `${criticPct}%`,
+    byStage: tu.byStage,
+  }, null, 2));
+}
+
 if (feedback) {
-  await runFeedbackRevision(runName, feedback, feedbackImage);
+  await runFeedbackRevision(runName, feedback, feedbackImage, useCritic);
+  printTokenSummary();
   process.exit(0);
 }
 
 const s0 = await runStage0(runName, prompt, force && stopAfter === 'stage0', refOpts);
-if (stopAfter === 'stage0') process.exit(0);
+if (stopAfter === 'stage0') { printTokenSummary(); process.exit(0); }
 
-const s1 = await runStage1(runName, s0, force && stopAfter === 'stage1', refOpts);
-if (stopAfter === 'stage1') process.exit(0);
+const s1 = await runStage1(runName, s0, force && stopAfter === 'stage1', refOpts, useCritic);
+if (stopAfter === 'stage1') { printTokenSummary(); process.exit(0); }
 
 const s2 = await runStage2(runName, s0, s1, force && (stopAfter === 'stage2' || stopAfter === 'stage3'), refOpts);
-if (stopAfter === 'stage2') process.exit(0);
+if (stopAfter === 'stage2') { printTokenSummary(); process.exit(0); }
 if (!s2?.detailPlan?.modules?.length) {
   console.error('[FATAL] Stage 2 did not produce a valid detail_plan.json; aborting Stage 3.');
+  printTokenSummary();
   process.exit(1);
 }
 
-await runStage3(runName, s0, s1, s2, force, refOpts);
+await runStage3(runName, s0, s1, s2, force, refOpts, useCritic);
+printTokenSummary();

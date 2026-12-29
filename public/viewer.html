@@ -273,6 +273,7 @@
     function analyzeModel(root, runtimeErrors) {
       root.updateMatrixWorld(true);
       const meshes = [];
+      const invertedWindingMeshes = [];
       const geoTypeCounts = {};
       let totalTriangles = 0;
       let totalVertices = 0;
@@ -321,6 +322,61 @@
           allowFloating,
           box,
         });
+
+        // Automated Outward-Winding & Negative-Scale Check (catches inside-out / inverted-normal solid shells!)
+        const isOpaqueSolid = mats.some((m) => m && !m.transparent);
+        const hasOpaqueFrontSide = mats.some((m) => m && !m.transparent && (m.side === undefined || m.side === THREE.FrontSide));
+        if (isOpaqueSolid && !obj.isInstancedMesh && pos && pos.count >= 3) {
+          const worldDet = obj.matrixWorld.determinant();
+          if (hasOpaqueFrontSide && worldDet < -1e-6) {
+            invertedWindingMeshes.push({
+              name: obj.name || '(unnamed)',
+              moduleId: moduleId || '(root)',
+              geoType: gType,
+              reason: 'negative_scale_mirroring',
+            });
+          } else if (gType === 'BufferGeometry') {
+            const idx = geo.index;
+            const triCnt = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+            if (triCnt >= 12 && triCnt <= 40000) {
+              let cx = 0, cy = 0, cz = 0;
+              for (let k = 0; k < pos.count; k++) {
+                cx += pos.getX(k); cy += pos.getY(k); cz += pos.getZ(k);
+              }
+              cx /= pos.count; cy /= pos.count; cz /= pos.count;
+              let signedVol6 = 0;
+              const edgeCounts = new Map();
+              const qKey = (vi) => `${Math.round(pos.getX(vi) * 2000)},${Math.round(pos.getY(vi) * 2000)},${Math.round(pos.getZ(vi) * 2000)}`;
+              const addEdge = (k1, k2) => {
+                const ek = k1 < k2 ? `${k1}|${k2}` : `${k2}|${k1}`;
+                edgeCounts.set(ek, (edgeCounts.get(ek) || 0) + 1);
+              };
+              for (let t = 0; t < triCnt; t++) {
+                const i0 = idx ? idx.getX(t * 3) : t * 3;
+                const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+                const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+                const ax = pos.getX(i0) - cx, ay = pos.getY(i0) - cy, az = pos.getZ(i0) - cz;
+                const bx = pos.getX(i1) - cx, by = pos.getY(i1) - cy, bz = pos.getZ(i1) - cz;
+                const dx = pos.getX(i2) - cx, dy = pos.getY(i2) - cy, dz = pos.getZ(i2) - cz;
+                signedVol6 += ax * (by * dz - bz * dy) + ay * (bz * dx - bx * dz) + az * (bx * dy - by * dx);
+                const k0 = qKey(i0), k1 = qKey(i1), k2 = qKey(i2);
+                addEdge(k0, k1); addEdge(k1, k2); addEdge(k2, k0);
+              }
+              let openEdges = 0;
+              for (const cnt of edgeCounts.values()) if (cnt === 1) openEdges++;
+              const boundaryRatio = edgeCounts.size > 0 ? openEdges / edgeCounts.size : 1;
+              if (boundaryRatio <= 0.15 && signedVol6 < -1e-7) {
+                invertedWindingMeshes.push({
+                  name: obj.name || '(unnamed)',
+                  moduleId: moduleId || '(root)',
+                  geoType: gType,
+                  reason: 'inverted_triangle_winding',
+                  signedVolume: +(signedVol6 / 6).toFixed(6),
+                });
+              }
+            }
+          }
+        }
       });
 
       const overallBox = new THREE.Box3();
@@ -407,6 +463,8 @@
         },
         groundOffsetY: +overallBox.min.y.toFixed(4),
         nanMeshes,
+        invertedWindingCount: invertedWindingMeshes.length,
+        invertedWindingMeshes: invertedWindingMeshes.slice(0, 15),
         floatingCount: floatingMeshes.length,
         floatingMeshes: floatingMeshes.slice(0, 15),
         anchorsSummary,

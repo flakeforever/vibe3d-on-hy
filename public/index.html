@@ -239,6 +239,15 @@
     .modal-head h3 { font-size: 15px; }
     #annotCanvas { width: 100%; border-radius: 8px; border: 1px solid var(--border); cursor: crosshair; background: #000; }
     .hint { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+    .critic-toggle {
+      display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px;
+      background: var(--panel-2); border: 1px solid var(--border); font-size: 12px; user-select: none;
+      cursor: pointer;
+    }
+    .critic-toggle input[type="checkbox"] { width: 14px; height: 14px; accent-color: var(--accent); cursor: pointer; }
+    .critic-toggle.disabled { opacity: 0.5; cursor: not-allowed; }
+    .critic-toggle.disabled input[type="checkbox"] { cursor: not-allowed; }
+    .critic-toggle .ct-meta { margin-left: auto; font-size: 10.5px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
     .toast {
       position: fixed; right: 18px; bottom: 18px; background: #1e293b; border: 1px solid var(--accent);
       color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 12.5px; z-index: 99;
@@ -350,6 +359,11 @@
                   <button class="btn danger" id="btnClearFbImg" style="margin-top:6px;">Remove Image</button>
                 </div>
               </div>
+              <label class="critic-toggle disabled" id="fbCriticWrap" title="Configure an External Vision Critic API in Settings (top-right) first to enable auto-audit">
+                <input type="checkbox" id="fbUseCritic" disabled />
+                <span>Enable External Vision Critic (Auto-Audit)</span>
+                <span class="ct-meta" id="fbCriticMeta">API not configured</span>
+              </label>
               <button class="btn primary" id="btnSubmitFeedback" style="justify-content:center;padding:9px;">🚀 Send Revision Request</button>
             </div>
 
@@ -361,6 +375,10 @@
             <!-- Info Subpane -->
             <div id="sub-info" class="sub-pane">
               <div id="metricsGrid" class="metrics-grid"></div>
+              <div class="field">
+                <label>Token Usage (Builder vs. External Vision Critic)</label>
+                <div id="tokenUsageBox" class="metrics-grid"></div>
+              </div>
               <div class="field">
                 <label>Stage 0 Concept Card (concept.json)</label>
                 <pre id="conceptJson" class="json-box">—</pre>
@@ -425,6 +443,11 @@
             <div id="newRefStrip" class="ref-preview-strip" style="margin-top:8px;"></div>
             <input id="newRefNote" placeholder="Optional note (e.g., Match the pale bluestone, vermilion lacquer, and gilded trim palette in the reference)" style="margin-top:6px;" />
           </div>
+          <label class="critic-toggle disabled" id="newCriticWrap" title="Configure an External Vision Critic API in Settings (top-right) first to enable auto-audit">
+            <input type="checkbox" id="newUseCritic" disabled />
+            <span>Enable External Vision Critic (Auto-Audit at Stage 1 & Stage 3)</span>
+            <span class="ct-meta" id="newCriticMeta">API not configured</span>
+          </label>
           <div style="display:flex;gap:10px;justify-content:flex-end;">
             <button class="btn" onclick="switchView('studio')">Cancel</button>
             <button class="btn primary" id="btnStartNew" style="padding:8px 18px;">🚀 Start Autonomous 3D Modeling</button>
@@ -494,9 +517,43 @@
         <input id="cfgBrowser" placeholder="Auto-detect system Chrome / Edge / Chromium" />
         <div id="cfgBrowserStatus" class="hint"></div>
       </div>
+
+      <div style="border-top:1px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:10px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <strong style="font-size:13px;color:var(--accent-2);">Optional: External Vision Critic (Dual-Model QA)</strong>
+          <span class="hint">Leave blank for single-model mode</span>
+        </div>
+        <div class="hint">Inspects Stage 1 & Stage 3 renders ONLY (zero code sent) to catch subtle alignment/floating defects for ~5–10K tokens per asset while your local model handles all heavy coding.</div>
+        <div class="field">
+          <label>Critic API Base URL (OpenAI-Compatible)</label>
+          <input id="cfgCriticBaseUrl" placeholder="e.g., https://api.openai.com/v1 or OpenRouter / Gemini OpenAI endpoint" />
+        </div>
+        <div class="row">
+          <div class="field">
+            <label>Critic API Key</label>
+            <input id="cfgCriticApiKey" type="password" placeholder="sk-..." />
+          </div>
+          <div class="field">
+            <label>Critic Model ID</label>
+            <input id="cfgCriticModel" placeholder="e.g., gpt-4o / gemini-2.5-pro / claude-sonnet-4-5" />
+          </div>
+        </div>
+        <div class="field">
+          <label>Critic Reasoning Effort</label>
+          <select id="cfgCriticEffort">
+            <option value="omit">Omit parameter (Recommended for standard vision APIs)</option>
+            <option value="low">low</option>
+            <option value="medium">medium</option>
+            <option value="high">high</option>
+            <option value="none">none</option>
+          </select>
+        </div>
+      </div>
+
       <div id="cfgTestResult" class="hint" style="padding:8px 10px;background:var(--bg);border-radius:7px;display:none;"></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;">
-        <button class="btn" id="btnTestApi">🔌 Test API Connection</button>
+      <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
+        <button class="btn" id="btnTestApi">🔌 Test Builder API</button>
+        <button class="btn" id="btnTestCriticApi">👁️ Test Critic API</button>
         <button class="btn primary" id="btnSaveCfg">💾 Save Settings</button>
       </div>
     </div>
@@ -561,16 +618,48 @@
     async function loadConfigUI() {
       const r = await fetch('/api/config').then((x) => x.json());
       const c = r.config;
-      document.getElementById('apiPillText').textContent = `${c.model} @ ${c.baseUrl.replace(/^https?:\/\//, '')}`;
+      const criticSuffix = c.criticBaseUrl && c.criticModel ? ` + Critic: ${c.criticModel}` : '';
+      document.getElementById('apiPillText').textContent = `${c.model} @ ${c.baseUrl.replace(/^https?:\/\//, '')}${criticSuffix}`;
       document.getElementById('cfgBaseUrl').value = c.baseUrl || '';
       document.getElementById('cfgApiKey').value = c.apiKey || '';
       document.getElementById('cfgModel').value = c.model || '';
       document.getElementById('cfgEffort').value = c.reasoningEffort || 'high';
       document.getElementById('cfgPort').value = c.port || 3460;
       document.getElementById('cfgBrowser').value = c.browserPath || '';
+      document.getElementById('cfgCriticBaseUrl').value = c.criticBaseUrl || '';
+      document.getElementById('cfgCriticApiKey').value = c.criticApiKey || '';
+      document.getElementById('cfgCriticModel').value = c.criticModel || '';
+      document.getElementById('cfgCriticEffort').value = c.criticReasoningEffort || 'omit';
       document.getElementById('cfgBrowserStatus').textContent = r.detectedBrowser
         ? `✓ Headless browser detected: ${r.detectedBrowser}`
         : `⚠ No Chrome/Edge detected: ${r.browserError}`;
+      syncCriticToggles(c);
+    }
+
+    function syncCriticToggles(cfg) {
+      const configured = Boolean(cfg && cfg.criticBaseUrl && cfg.criticModel);
+      const pairs = [
+        ['fbCriticWrap', 'fbUseCritic', 'fbCriticMeta'],
+        ['newCriticWrap', 'newUseCritic', 'newCriticMeta'],
+      ];
+      for (const [wrapId, cbId, metaId] of pairs) {
+        const wrap = document.getElementById(wrapId);
+        const cb = document.getElementById(cbId);
+        const meta = document.getElementById(metaId);
+        if (!wrap || !cb || !meta) continue;
+        if (configured) {
+          wrap.classList.remove('disabled');
+          cb.disabled = false;
+          wrap.title = `Send renders + prompt to ${cfg.criticModel} for automatic visual QA before completing`;
+          meta.textContent = cfg.criticModel;
+        } else {
+          wrap.classList.add('disabled');
+          cb.checked = false;
+          cb.disabled = true;
+          wrap.title = 'Configure an External Vision Critic API in Settings (top-right) first to enable auto-audit';
+          meta.textContent = 'API not configured';
+        }
+      }
     }
 
     document.getElementById('apiPill').onclick = () => { loadConfigUI(); document.getElementById('cfgModal').classList.add('open'); };
@@ -583,29 +672,49 @@
         reasoningEffort: document.getElementById('cfgEffort').value,
         port: Number(document.getElementById('cfgPort').value) || 3460,
         browserPath: document.getElementById('cfgBrowser').value,
+        criticBaseUrl: document.getElementById('cfgCriticBaseUrl').value,
+        criticApiKey: document.getElementById('cfgCriticApiKey').value,
+        criticModel: document.getElementById('cfgCriticModel').value,
+        criticReasoningEffort: document.getElementById('cfgCriticEffort').value,
       };
       await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       await loadConfigUI();
       document.getElementById('cfgModal').classList.remove('open');
       toast('API settings saved and applied immediately');
     };
-    document.getElementById('btnTestApi').onclick = async () => {
+    async function runApiTest(label, baseUrl, apiKey) {
       const box = document.getElementById('cfgTestResult');
       box.style.display = 'block';
-      box.textContent = 'Testing connection...';
-      const payload = {
-        baseUrl: document.getElementById('cfgBaseUrl').value,
-        apiKey: document.getElementById('cfgApiKey').value,
-      };
-      const res = await fetch('/api/config/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).then((x) => x.json());
+      box.style.color = '#cbd5e1';
+      if (!baseUrl.trim()) {
+        box.style.color = '#fcd34d';
+        box.textContent = `${label}: Base URL is empty (disabled).`;
+        return;
+      }
+      box.textContent = `Testing ${label} connection...`;
+      const res = await fetch('/api/config/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseUrl, apiKey }),
+      }).then((x) => x.json());
       if (res.ok) {
         box.style.color = '#86efac';
-        box.textContent = `✓ Connected (${res.elapsedMs}ms)! Available models: ${res.models.join(', ') || '(none listed)'}`;
+        box.textContent = `✓ ${label} connected (${res.elapsedMs}ms)! Models: ${res.models.slice(0, 8).join(', ') || '(none listed)'}${res.models.length > 8 ? ` (+${res.models.length - 8} more)` : ''}`;
       } else {
         box.style.color = '#fca5a5';
-        box.textContent = `✗ Connection failed (HTTP ${res.status}): ${res.error}`;
+        box.textContent = `✗ ${label} failed (HTTP ${res.status}): ${res.error}`;
       }
-    };
+    }
+    document.getElementById('btnTestApi').onclick = () => runApiTest(
+      'Builder API',
+      document.getElementById('cfgBaseUrl').value,
+      document.getElementById('cfgApiKey').value,
+    );
+    document.getElementById('btnTestCriticApi').onclick = () => runApiTest(
+      'Critic API',
+      document.getElementById('cfgCriticBaseUrl').value,
+      document.getElementById('cfgCriticApiKey').value,
+    );
 
     // --- Domains & Skills ---
     async function loadDomains() {
@@ -769,6 +878,31 @@
         mg.innerHTML = '<div class="hint">No render diagnostics available yet.</div>';
       }
 
+      // Token Usage (Builder vs. External Critic)
+      const tuBox = document.getElementById('tokenUsageBox');
+      const tu = d.tokenUsage;
+      if (tu && (tu.builder?.calls || tu.critic?.calls)) {
+        const b = tu.builder || {};
+        const c = tu.critic || {};
+        const grand = (b.totalTokens || 0) + (c.totalTokens || 0);
+        const cPct = grand > 0 ? ((c.totalTokens || 0) / grand * 100).toFixed(1) : '0.0';
+        const cachePct = b.promptTokens > 0 ? ((b.cachedTokens || 0) / b.promptTokens * 100).toFixed(0) : '0';
+        tuBox.innerHTML = `
+          <div class="metric-box">
+            <div class="k">Builder (${tu.builderModel || 'local'})</div>
+            <div class="v" style="font-size:13px;">${(b.totalTokens||0).toLocaleString()} tok</div>
+            <div class="hint">${b.calls||0} calls · ${cachePct}% KV cached · ${b.elapsedSec||0}s</div>
+          </div>
+          <div class="metric-box">
+            <div class="k">External Critic (${tu.criticModel || 'disabled'})</div>
+            <div class="v" style="font-size:13px;color:${(c.calls||0)>0?'#86efac':'var(--muted)'};">${(c.totalTokens||0).toLocaleString()} tok (${cPct}%)</div>
+            <div class="hint">${c.calls||0} reviews · in=${(c.promptTokens||0).toLocaleString()} / out=${(c.completionTokens||0).toLocaleString()}</div>
+          </div>
+        `;
+      } else {
+        tuBox.innerHTML = '<div class="hint" style="grid-column:1/-1;">Token usage ledger will appear once a run executes with this version.</div>';
+      }
+
       document.getElementById('conceptJson').textContent = d.concept ? JSON.stringify(d.concept, null, 2) : 'concept.json not generated yet';
       document.getElementById('detailPlanJson').textContent = d.detailPlan ? JSON.stringify(d.detailPlan, null, 2) : 'Stage 2 detail plan not generated yet';
 
@@ -875,10 +1009,11 @@
       const name = document.getElementById('newName').value.trim();
       const stopAfter = document.getElementById('newStopAfter').value;
       const refNote = document.getElementById('newRefNote').value.trim();
+      const useCritic = Boolean(document.getElementById('newUseCritic')?.checked);
       const res = await fetch('/api/jobs/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, prompt, stopAfter, refImages: state.newRefImages, refNote }),
+        body: JSON.stringify({ name, prompt, stopAfter, refImages: state.newRefImages, refNote, useCritic }),
       }).then((x) => x.json());
       if (!res.ok) return toast('Failed to start: ' + res.error);
       document.getElementById('log-output').textContent = '';
@@ -981,10 +1116,11 @@
       if (!state.selectedRun) return toast('Select an asset from the left sidebar first');
       const feedback = document.getElementById('fbText').value.trim();
       if (!feedback) return toast('Please enter revision instructions');
+      const useCritic = Boolean(document.getElementById('fbUseCritic')?.checked);
       const res = await fetch('/api/jobs/feedback', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: state.selectedRun, feedback, imageDataUrl: state.fbImageDataUrl }),
+        body: JSON.stringify({ name: state.selectedRun, feedback, imageDataUrl: state.fbImageDataUrl, useCritic }),
       }).then((x) => x.json());
       if (!res.ok) return toast('Submit failed: ' + res.error);
       document.getElementById('log-output').textContent = '';

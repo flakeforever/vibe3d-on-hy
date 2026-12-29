@@ -30,4 +30,4 @@ Build ONE clean, structurally coherent, proportionally realistic **`blockout.js`
 - *Part floating 2× away from body*: Double-offset inside a positioned child `THREE.Group`.
 - *Dome/glass floating in front of barrel*: `SphereGeometry` placed by center without subtracting radius — switch to `kit.latheZMesh` at exact local `z` coordinates!
 - *Asymmetric lever/handle flipped backwards*: `extrudePlanYMesh` maps `shape.y -> -z_world`.
-- *Roof/wall invisible from one angle*: Missing `side: THREE.DoubleSide` on custom `BufferGeometry`.
+- *Roof/wall invisible from one angle OR solid wood/metal looks see-through / inside-out*: Inverted triangle winding (`diagnostics.invertedWindingCount > 0`) on a custom `BufferGeometry` or negative `scale.x = -1` mirroring! Switch to `kit.sweptProfile` / `kit.loftMesh`, ALWAYS call `kit.ensureOutwardWinding(geo)` on any custom `BufferGeometry`, and mirror coordinates instead of using negative scale.
